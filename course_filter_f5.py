@@ -41,7 +41,7 @@ def filter_courses(
         days: 偏好上課星期；空清單代表不限。
 
     Returns:
-        (候選課程, 問題清單)。候選課程只包含指定的必修和希望修習課程。
+        (候選課程, 問題清單)。候選課程包含指定的必修課程，以及 DB 中所有符合名額、時段和星期條件的課程。
     """
     courses_by_id: dict[str, Course] = db["courses"]
     required_ids = list(dict.fromkeys(required))
@@ -102,6 +102,19 @@ def filter_courses(
             and not _conflict_slots(course, blocked)
             and matches_days
         ):
+            candidates[course_id] = course
+
+    # 從 DB 中補入所有同時符合名額、時段與星期條件的課程。
+    for course_id in sorted(courses_by_id):
+        course = courses_by_id[course_id]
+        if course_id in candidates:
+            continue
+
+        has_seats = _enrolled_count(db, course_id) < course.students_limit
+        matches_days = not days or all(
+            day in preferred_days for day in course.schedule
+        )
+        if has_seats and not _conflict_slots(course, blocked) and matches_days:
             candidates[course_id] = course
 
     if required_credits > max_credits:
