@@ -4,10 +4,10 @@ from data_formats import Course, Enrollment
 import time_rules
 
 
-def _enrolled_count(db: dict, course_id: str) -> int:
+def _enrolled_count(enrollments: list[Enrollment], course_id: str) -> int:
     """計算指定課程的選課人數，使用完整代號比對。"""
     return sum(
-        1 for enrollment in db["enrollments"]
+        1 for enrollment in enrollments
         if enrollment.course_id == course_id
     )
 
@@ -18,7 +18,8 @@ def _conflict_slots(course: Course, blocked: dict[str, list[int]]) -> dict[str, 
 
 
 def filter_courses(
-    db: dict,
+    courses: list[Course],
+    enrollments: list[Enrollment],
     wanted: list[str],
     required: list[str],
     min_credits: int,
@@ -28,16 +29,17 @@ def filter_courses(
 ) -> tuple[list[Course], list[str]]:
     """依學生條件篩選候選課程，並回報無法滿足的條件。
 
+    courses 與 enrollments 由呼叫者直接提供，不讀取 db。
     必修課程不受偏好星期限制；希望修習的課程必須符合偏好星期。
     候選課程會去除重複項目並依課程代號排序。
     """
-    courses: dict[str, Course] = db["courses"]
+    courses_by_id = {course.course_id: course for course in courses}
     required_ids = list(dict.fromkeys(required))
     wanted_ids = list(dict.fromkeys(wanted))
     errors: list[str] = []
 
     for course_id in dict.fromkeys(required_ids + wanted_ids):
-        if course_id not in courses:
+        if course_id not in courses_by_id:
             errors.append(f"找不到課程：{course_id}")
 
     if min_credits > max_credits:
@@ -45,18 +47,20 @@ def filter_courses(
 
     candidates: dict[str, Course] = {}
     required_credits = sum(
-        courses[course_id].credit
+        courses_by_id[course_id].credit
         for course_id in required_ids
-        if course_id in courses
+        if course_id in courses_by_id
     )
     preferred_days = set(days)
 
     for course_id in required_ids:
-        course = courses.get(course_id)
+        course = courses_by_id.get(course_id)
         if course is None:
             continue
 
-        has_seats = _enrolled_count(db, course_id) < course.students_limit
+        has_seats = (
+            _enrolled_count(enrollments, course_id) < course.students_limit
+        )
         conflicts = _conflict_slots(course, blocked)
         if not has_seats:
             errors.append(
@@ -73,11 +77,13 @@ def filter_courses(
             candidates[course_id] = course
 
     for course_id in wanted_ids:
-        course = courses.get(course_id)
+        course = courses_by_id.get(course_id)
         if course is None or course_id in candidates:
             continue
 
-        has_seats = _enrolled_count(db, course_id) < course.students_limit
+        has_seats = (
+            _enrolled_count(enrollments, course_id) < course.students_limit
+        )
         matches_days = not days or all(
             day in preferred_days for day in course.schedule
         )
@@ -117,21 +123,17 @@ def _run_acceptance_scenarios() -> None:
             {day: [period]},
         )
 
-    def database(
+    def course_list(
         *items: Course,
-        enrollments: list[Enrollment] | None = None,
-    ) -> dict:
-        return {
-            "courses": {item.course_id: item for item in items},
-            "enrollments": [] if enrollments is None else enrollments,
-        }
+    ) -> list[Course]:
+        return list(items)
 
     # 1. 必修與符合星期偏好的希望課程都納入；不符偏好的課程排除。
     required = course("A101", 3, "1", 1)
     wanted_course = course("B101", 2, "2", 2)
     other_day = course("C101", 3, "3", 3)
     result, errors = filter_courses(
-        database(required, wanted_course, other_day),
+        course_list(required, wanted_course, other_day), [],
         ["B101", "C101", "MISSING"], ["A101"], 5, 9, {}, ["1", "2"],
     )
     assert [item.course_id for item in result] == ["A101", "B101"]
@@ -139,7 +141,7 @@ def _run_acceptance_scenarios() -> None:
 
     # 2. 最低學分高於最高學分時，仍回報其他可行性問題。
     result, errors = filter_courses(
-        database(required), [], ["A101"], 9, 6, {"1": [1]}, [],
+        course_list(required), [], [], ["A101"], 9, 6, {"1": [1]}, [],
     )
     assert result == []
     assert errors == [
@@ -151,7 +153,7 @@ def _run_acceptance_scenarios() -> None:
     # 3. 額滿必修不得成為候選課程。
     full_course = course("A102", 3, "1", 1, limit=1)
     result, errors = filter_courses(
-        database(full_course, enrollments=[Enrollment("S001", "A102")]),
+        course_list(full_course), [Enrollment("S001", "A102")],
         [], ["A102"], 0, 6, {}, [],
     )
     assert result == []
@@ -160,7 +162,7 @@ def _run_acceptance_scenarios() -> None:
     # 4. 必修時段與不可上課時段重疊時，列出格式化後的時段。
     conflict_course = course("A103", 3, "2", 3)
     result, errors = filter_courses(
-        database(conflict_course), [], ["A103"], 0, 6, {"2": [3]}, [],
+        course_list(conflict_course), [], [], ["A103"], 0, 6, {"2": [3]}, [],
     )
     assert result == []
     assert errors == [
@@ -169,7 +171,7 @@ def _run_acceptance_scenarios() -> None:
 
     # 5. 可選候選課程總學分不足時，回報未達最低學分。
     result, errors = filter_courses(
-        database(wanted_course), ["B101"], [], 6, 9, {}, ["2"],
+        course_list(wanted_course), [], ["B101"], [], 6, 9, {}, ["2"],
     )
     assert [item.course_id for item in result] == ["B101"]
     assert errors == ["候選課程共 2 學分，未達最低學分 6"]
