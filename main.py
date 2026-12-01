@@ -4,6 +4,7 @@
 """
 
 from data_formats import Classroom, Course, Student , Activity
+import best_schedule
 import enroll
 import manage_classrooms
 import manage_courses
@@ -406,14 +407,47 @@ def timetable_menu(db: dict) -> None:
             print(f"空堂數：{stats['gaps']}")
 
 
+def best_schedule_menu(db: dict) -> None:
+    """讀取 F7 條件並印出依偏好排序的可行課表；不修改選課資料。"""
+    print("課程代號請用空白隔開；沒有項目可直接按 Enter")
+    required = input("必修課程：").split()
+    electives = input("候選選修課程：").split()
+    min_credits = to_int(input("最低學分："))
+    max_credits = to_int(input("最高學分："))
+    if not isinstance(min_credits, int) or not isinstance(max_credits, int):
+        print("錯誤：學分上下限必須是整數")
+        return
+    blocked = to_schedule(input("不可上課時段（例 1:1,2 3:4）："))
+    preferred = input("偏好課程：").split()
+    weights_text = input("自訂權重 days,gaps,early,compact,preferred（直接按 Enter 使用預設）：")
+    preferences = {"preferred_courses": preferred}
+    if weights_text:
+        values = [to_int(value.strip()) for value in weights_text.split(",")]
+        if len(values) != 5 or not all(isinstance(value, int) for value in values):
+            print("錯誤：請輸入五個整數權重")
+            return
+        preferences["weights"] = dict(zip(
+            ("campus_days", "gaps", "early", "compact", "preferred_courses"), values,
+        ))
+    results = best_schedule.search_best_schedules(
+        db, required, electives, min_credits, max_credits, blocked, preferences,
+    )
+    if not results:
+        print("沒有符合所有必要條件的課表")
+        return
+    for index, result in enumerate(results, start=1):
+        course_ids = " ".join(course.course_id for course in result.courses)
+        print(f"{index}. {course_ids}｜{result.credits} 學分｜分數 {result.score:g}｜{result.metrics}")
+
+
 
 def main() -> None:
     """載入資料後顯示主選單，直到使用者選擇離開。"""
     db = save_load.load_data(DATA_DIR)
     menus = {"1": course_menu, "2": student_menu, "3": classroom_menu, "4":activity_menu,
-             "5": enrollment_menu, "6": timetable_menu, "7": sign_up_menu}
+             "5": enrollment_menu, "6": timetable_menu, "7": sign_up_menu, "8": best_schedule_menu}
     while True:
-        print("\n1 課程管理  2 學生管理  3 教室管理  4 活動管理 5 選課  6 個人課表 7 選活動  0 離開")
+        print("\n1 課程管理  2 學生管理  3 教室管理  4 活動管理 5 選課  6 個人課表 7 選活動 8 最佳課表 0 離開")
         choice = input("請選擇：")
         if choice == "0":
             break
