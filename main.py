@@ -5,6 +5,7 @@
 
 from data_formats import Classroom, Course, Student , Activity
 import best_schedule
+import course_filter
 import enroll
 import manage_classrooms
 import manage_courses
@@ -440,14 +441,51 @@ def best_schedule_menu(db: dict) -> None:
         print(f"{index}. {course_ids}｜{result.credits} 學分｜分數 {result.score:g}｜{result.metrics}")
 
 
+def course_filter_menu(db: dict) -> None:
+    """讀取 F5 篩選條件並印出候選課程與可行性問題；不修改資料。"""
+    print("課程代號請用空白隔開；沒有項目可直接按 Enter")
+    wanted = input("希望修習課程：").split()
+    required = input("必修課程：").split()
+    min_credits = to_int(input("最低學分："))
+    max_credits = to_int(input("最高學分："))
+    if not isinstance(min_credits, int) or not isinstance(max_credits, int):
+        print("錯誤：學分上下限必須是整數")
+        return
+
+    blocked = to_schedule(input("不可上課時段（例 1:1,2 3:4）："))
+    days = input("偏好星期（用空白隔開；直接按 Enter 不限）：").split()
+
+    candidates, errors = course_filter.filter_courses(
+        db,
+        wanted,
+        required,
+        min_credits,
+        max_credits,
+        blocked,
+        days,
+    )
+
+    print("候選課程：")
+    if candidates:
+        for course in candidates:
+            print(f"{course.course_id} {course.course_name} {course.credit} 學分")
+    else:
+        print("無")
+
+    if errors:
+        print("條件可行性問題：")
+        for index, error in enumerate(errors, start=1):
+            print(f"{index}. {error}")
+
 
 def main() -> None:
     """載入資料後顯示主選單，直到使用者選擇離開。"""
     db = save_load.load_data(DATA_DIR)
     menus = {"1": course_menu, "2": student_menu, "3": classroom_menu, "4":activity_menu,
-             "5": enrollment_menu, "6": timetable_menu, "7": sign_up_menu, "8": best_schedule_menu}
+             "5": enrollment_menu, "6": timetable_menu, "7": sign_up_menu,
+             "8": best_schedule_menu, "9": course_filter_menu}
     while True:
-        print("\n1 課程管理  2 學生管理  3 教室管理  4 活動管理 5 選課  6 個人課表 7 選活動 8 最佳課表 0 離開")
+        print("\n1 課程管理  2 學生管理  3 教室管理  4 活動管理 5 選課  6 個人課表 7 選活動 8 最佳課表 9 課程篩選 0 離開")
         choice = input("請選擇：")
         if choice == "0":
             break

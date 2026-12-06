@@ -6,11 +6,17 @@ Software Requirements Specification
 (SRS) Software Design Document (SDD)   
 
 115590004 (林鈺臻) 
+
 115590011 (方唯誠) 
-115590014 (狄紹宇) 
+
+115590014 (狄紹宇)
+
 115590023 (蔡又恩) 
+
 115590031 (王煦宗) 
+
 115590048 (王廷瑋) 
+
 ---
 
 ## 目錄

@@ -98,3 +98,43 @@ def test_input_converters():
         "1": [3, 4, 5],
         "2": [11],
     }
+
+
+def test_main_routes_course_filter_menu(monkeypatch, capsys):
+    db = empty_db()
+    selected = []
+    inputs = iter(["9", "0"])
+
+    monkeypatch.setattr(main.save_load, "load_data", lambda _: db)
+    monkeypatch.setattr(
+        main,
+        "course_filter_menu",
+        lambda selected_db: selected.append(selected_db),
+    )
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+
+    main.main()
+
+    assert selected == [db]
+    assert "9 課程篩選" in capsys.readouterr().out
+
+
+def test_course_filter_menu_prints_candidates_and_errors(monkeypatch, capsys):
+    from data_formats import Course
+
+    db = empty_db()
+    db["courses"]["A101"] = Course(
+        "A101", "必修課", 3, True, "教師", 10, "R101", {"1": [1]},
+    )
+    db["courses"]["B101"] = Course(
+        "B101", "希望課", 2, False, "教師", 10, "R102", {"2": [2]},
+    )
+    inputs = iter(["B101", "A101", "5", "9", "1:1", "1 2"])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+
+    main.course_filter_menu(db)
+
+    output = capsys.readouterr().out
+    assert "B101 希望課 2 學分" in output
+    assert "條件可行性問題：" in output
+    assert "必修課程在不可上課時段" in output
