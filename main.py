@@ -4,6 +4,7 @@
 """
 
 from data_formats import Classroom, Course, Student , Activity
+from F8 import F8_23
 import best_schedule
 import course_filter
 import enroll
@@ -478,14 +479,25 @@ def course_filter_menu(db: dict) -> None:
             print(f"{index}. {error}")
 
 
+def search_comparison_menu(_db: dict) -> None:
+    """執行 F8 搜尋基準比較；不讀寫選課資料。"""
+    print("F8 搜尋演算法比較（每種演算法每組資料預設 5 秒上限）")
+    F8_23.main([])
+
+
 def main() -> None:
     """載入資料後顯示主選單，直到使用者選擇離開。"""
     db = save_load.load_data(DATA_DIR)
     menus = {"1": course_menu, "2": student_menu, "3": classroom_menu, "4":activity_menu,
              "5": enrollment_menu, "6": timetable_menu, "7": sign_up_menu,
-             "8": best_schedule_menu, "9": course_filter_menu}
+             "8": best_schedule_menu, "9": course_filter_menu,
+             "10": search_comparison_menu}
     while True:
-        print("\n1 課程管理  2 學生管理  3 教室管理  4 活動管理 5 選課  6 個人課表 7 選活動 8 最佳課表 9 課程篩選 0 離開")
+        print(
+            "\n1 課程管理  2 學生管理  3 教室管理  4 活動管理 5 選課"
+            "  6 個人課表 7 選活動 8 最佳課表 9 課程篩選"
+            " 10 F8 搜尋演算法比較 0 離開"
+        )
         choice = input("請選擇：")
         if choice == "0":
             break

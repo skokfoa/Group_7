@@ -119,6 +119,39 @@ def test_main_routes_course_filter_menu(monkeypatch, capsys):
     assert "9 課程篩選" in capsys.readouterr().out
 
 
+def test_main_routes_f8_search_comparison_menu(monkeypatch, capsys):
+    db = empty_db()
+    selected = []
+    inputs = iter(["10", "0"])
+
+    monkeypatch.setattr(main.save_load, "load_data", lambda _: db)
+    monkeypatch.setattr(
+        main,
+        "search_comparison_menu",
+        lambda selected_db: selected.append(selected_db),
+        raising=False,
+    )
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+
+    main.main()
+
+    assert selected == [db]
+    assert "10 F8 搜尋演算法比較" in capsys.readouterr().out
+
+
+def test_f8_search_comparison_menu_calls_f8_report(monkeypatch):
+    called = []
+    monkeypatch.setattr(
+        main.F8_23,
+        "main",
+        lambda arguments: called.append(arguments) or 0,
+    )
+
+    main.search_comparison_menu(empty_db())
+
+    assert called == [[]]
+
+
 def test_course_filter_menu_prints_candidates_and_errors(monkeypatch, capsys):
     from data_formats import Course
 
