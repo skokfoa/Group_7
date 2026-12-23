@@ -171,3 +171,42 @@ def test_course_filter_menu_prints_candidates_and_errors(monkeypatch, capsys):
     assert "B101 希望課 2 學分" in output
     assert "條件可行性問題：" in output
     assert "必修課程在不可上課時段" in output
+
+
+def test_main_routes_campus_route_menu(monkeypatch, capsys):
+    db = empty_db()
+    selected = []
+    inputs = iter(["11", "0"])
+
+    monkeypatch.setattr(main.save_load, "load_data", lambda _: db)
+    monkeypatch.setattr(main, "campus_route_menu", lambda selected_db: selected.append(selected_db), raising=False)
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+
+    main.main()
+
+    assert selected == [db]
+    assert "11 F9 校園路徑規劃" in capsys.readouterr().out
+
+
+def test_campus_route_menu_prints_bfs_and_dijkstra(monkeypatch, capsys):
+    buildings = ["A", "B", "C", "D"]
+    routes = [["A", "B", 1], ["B", "C", 1], ["C", "D", 1], ["A", "D", 10]]
+    inputs = iter(["A", "D"])
+    monkeypatch.setattr(main.save_load, "load_campus_map", lambda _: (buildings, routes))
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+
+    main.campus_route_menu(empty_db())
+
+    out = capsys.readouterr().out
+    assert "BFS 最少路線：A → D（1 段路線）" in out
+    assert "Dijkstra 最短時間：A → B → C → D（3 分鐘）" in out
+
+
+def test_campus_route_menu_reports_unreachable(monkeypatch, capsys):
+    inputs = iter(["A", "Z"])
+    monkeypatch.setattr(main.save_load, "load_campus_map", lambda _: (["A", "B"], [["A", "B", 1]]))
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+
+    main.campus_route_menu(empty_db())
+
+    assert "找不到從 A 到 Z 的路徑" in capsys.readouterr().out

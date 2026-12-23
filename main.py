@@ -6,6 +6,7 @@
 from data_formats import Classroom, Course, Student , Activity
 from F8 import F8_23
 import best_schedule
+import campus_map
 import course_filter
 import enroll
 import manage_classrooms
@@ -421,6 +422,7 @@ def best_schedule_menu(db: dict) -> None:
         return
     blocked = to_schedule(input("不可上課時段（例 1:1,2 3:4）："))
     preferred = input("偏好課程：").split()
+    check_travel = input("是否檢查教室間步行時間（y/N）：").strip().lower() == "y"
     weights_text = input("自訂權重 days,gaps,early,compact,preferred（直接按 Enter 使用預設）：")
     preferences = {"preferred_courses": preferred}
     if weights_text:
@@ -431,8 +433,11 @@ def best_schedule_menu(db: dict) -> None:
         preferences["weights"] = dict(zip(
             ("campus_days", "gaps", "early", "compact", "preferred_courses"), values,
         ))
+    campus_graph = None
+    if check_travel:
+        campus_graph, _ = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
     results = best_schedule.search_best_schedules(
-        db, required, electives, min_credits, max_credits, blocked, preferences,
+        db, required, electives, min_credits, max_credits, blocked, preferences, campus_graph,
     )
     if not results:
         print("沒有符合所有必要條件的課表")
@@ -485,18 +490,35 @@ def search_comparison_menu(_db: dict) -> None:
     F8_23.main([])
 
 
+def campus_route_menu(_db: dict) -> None:
+    """F9：查詢兩棟建築物之間的最少路線（BFS）與最短步行時間（Dijkstra）；不修改資料。"""
+    graph, errors = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
+    for error in errors:
+        print(f"地圖資料略過：{error}")
+    print("建築物：" + "、".join(graph))
+    start = input("起點建築物：").strip()
+    goal = input("終點建築物：").strip()
+    path = campus_map.bfs_path(graph, start, goal)
+    fastest = campus_map.dijkstra_path(graph, start, goal)
+    if path is None or fastest is None:
+        print(f"找不到從 {start} 到 {goal} 的路徑")
+        return
+    print(f"BFS 最少路線：{' → '.join(path)}（{len(path) - 1} 段路線）")
+    print(f"Dijkstra 最短時間：{' → '.join(fastest[0])}（{fastest[1]} 分鐘）")
+
+
 def main() -> None:
     """載入資料後顯示主選單，直到使用者選擇離開。"""
     db = save_load.load_data(DATA_DIR)
     menus = {"1": course_menu, "2": student_menu, "3": classroom_menu, "4":activity_menu,
              "5": enrollment_menu, "6": timetable_menu, "7": sign_up_menu,
              "8": best_schedule_menu, "9": course_filter_menu,
-             "10": search_comparison_menu}
+             "10": search_comparison_menu, "11": campus_route_menu}
     while True:
         print(
             "\n1 課程管理  2 學生管理  3 教室管理  4 活動管理 5 選課"
             "  6 個人課表 7 選活動 8 最佳課表 9 課程篩選"
-            " 10 F8 搜尋演算法比較 0 離開"
+            " 10 F8 搜尋演算法比較 11 F9 校園路徑規劃 0 離開"
         )
         choice = input("請選擇：")
         if choice == "0":

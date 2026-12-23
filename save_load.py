@@ -150,3 +150,34 @@ def save_data(db: dict, data_dir: str) -> None:
     for filename, content in files.items():
         with open(folder / filename, "w", encoding="utf-8") as file:
             json.dump(content, file, ensure_ascii=False, indent=4)
+
+
+def load_campus_map(data_dir: str) -> tuple[list[str], list[list]]:
+    """讀取 data_dir/campus_map.json 的校園地圖。
+
+    參數：
+        data_dir：資料夾路徑，例如 "data"
+
+    回傳：
+        (建築物清單, 路線清單)；路線格式為 [建築物, 建築物, 步行分鐘]。
+        檔案不存在時回傳 ([], [])。建築物不是字串、路線不是三個值的清單時跳過那一筆，
+        其他照常載入；路線內容是否合理由 campus_map.build_graph 檢查。
+
+    例子：
+        buildings, routes = load_campus_map("data")
+
+    對應需求：F9-01、F6
+    """
+    path = Path(data_dir) / "campus_map.json"
+    if not path.exists():
+        return [], []
+    with open(path, encoding="utf-8") as file:
+        data = json.load(file)
+
+    buildings = [name for name in data.get("buildings", []) if isinstance(name, str)]
+    routes = [
+        list(route)
+        for route in data.get("routes", [])
+        if isinstance(route, list) and len(route) == 3
+    ]
+    return buildings, routes

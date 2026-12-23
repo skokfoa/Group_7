@@ -69,3 +69,36 @@ def test_preferred_course_weight_can_outweigh_day_penalty():
 
 def test_impossible_required_course_returns_no_recommendation():
     assert search_best_schedules(make_db(), ["CS204"], [], 2, 4, {}) == []
+
+
+# ---------- Iteration 5B：F9 移動時間整合至 F7 ----------
+
+def make_travel_db():
+    db = make_db()
+    db["classrooms"]["FAR1"] = Classroom("FAR1", 60, [], "遠端館")
+    db["courses"]["CS205"] = Course("CS205", "作業系統", 3, False, "吳老師", 30, "FAR1", {"1": [4]})
+    db["courses"]["CS206"] = Course("CS206", "編譯器", 3, False, "周老師", 30, "EN201", {"1": [4]})
+    return db
+
+
+def test_campus_graph_removes_schedules_that_cannot_walk_in_time():
+    import campus_map
+
+    graph, _ = campus_map.build_graph(["綜合科館", "遠端館"], [["綜合科館", "遠端館", 15]])
+    db = make_travel_db()
+
+    without_map = search_best_schedules(db, ["CS101"], ["CS205", "CS206"], 6, 6, {})
+    with_map = search_best_schedules(db, ["CS101"], ["CS205", "CS206"], 6, 6, {}, campus_graph=graph)
+
+    assert sorted(result_ids(result) for result in without_map) == [["CS101", "CS205"], ["CS101", "CS206"]]
+    assert [result_ids(result) for result in with_map] == [["CS101", "CS206"]]
+
+
+def test_campus_graph_allows_short_walk():
+    import campus_map
+
+    graph, _ = campus_map.build_graph(["綜合科館", "遠端館"], [["綜合科館", "遠端館", 10]])
+
+    results = search_best_schedules(make_travel_db(), ["CS101"], ["CS205"], 6, 6, {}, campus_graph=graph)
+
+    assert [result_ids(result) for result in results] == [["CS101", "CS205"]]

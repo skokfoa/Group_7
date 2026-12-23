@@ -35,8 +35,8 @@ def activity_schedule(date: str, start_time: str, end_time: str) -> dict[str, li
 
     periods = []
     for period in range(1, 13):
-        period_start = (period + 7) * 60 + 10  # 第 1 節 08:10 開始，每節晚一小時
-        period_end = period_start + 50
+        period_start = time_rules.period_start_minutes(period)
+        period_end = time_rules.period_end_minutes(period)
         if start < period_end and period_start < end:
             periods.append(period)
 

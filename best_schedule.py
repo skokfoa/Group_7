@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import combinations
 
 from data_formats import Course
+import campus_map
 import manage_courses
 
 
@@ -114,12 +115,17 @@ def search_best_schedules(
     max_credits: int,
     blocked: dict[str, list[int]],
     preferences: dict | None = None,
+    campus_graph: campus_map.Graph | None = None,
 ) -> list[ScheduleRecommendation]:
     """搜尋所有符合 F7 必要條件的課表，並按偏好分數排序。
 
     必要條件：必修全數納入、總學分介於 min_credits 與 max_credits、課程未額滿、
     不與其他課衝堂、且不占用 blocked 的時段。找不到課程、上下限無效或必修課不符合
     必要條件時，回傳空清單。輸出相同分數時依課程代號排序，結果穩定可測試。
+
+    campus_graph（Iteration 5B，F9 整合）：提供校園地圖時，另外排除同一天相鄰兩堂課
+    下課休息時間不足以步行到下一間教室的課表（規則見 campus_map.travel_problems）；
+    不提供時行為與 Iteration 4 相同。
     """
     if min_credits > max_credits:
         return []
@@ -148,6 +154,8 @@ def search_best_schedules(
             courses = required + list(subset)
             credits = sum(course.credit for course in courses)
             if credits < min_credits or credits > max_credits or _has_conflict(courses):
+                continue
+            if campus_graph is not None and campus_map.travel_problems(db, courses, campus_graph):
                 continue
             courses.sort(key=lambda course: course.course_id)
             score, metrics = score_schedule(courses, preferences)

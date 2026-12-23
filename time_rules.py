@@ -153,3 +153,32 @@ def find_conflicts(schedule_a: dict[str, list[int]], schedule_b: dict[str, list[
         if same:
             conflicts[day] = same
     return conflicts
+
+
+def period_start_minutes(period: int) -> int:
+    """節次的開始時間，以當天 00:00 起算的分鐘數表示。
+
+    參數：
+        period：節次數字 1～12
+
+    回傳：
+        第 1 節 08:10 開始，之後每節晚一小時
+
+    例子：
+        period_start_minutes(1) → 490（08:10）
+        period_start_minutes(12) → 1150（19:10）
+
+    對應需求：F4-05、F9-03
+    """
+    return (period + 7) * 60 + 10
+
+
+def period_end_minutes(period: int) -> int:
+    """節次的結束時間（每節 50 分鐘），以當天 00:00 起算的分鐘數表示。
+
+    例子：
+        period_end_minutes(1) → 540（09:00）
+
+    對應需求：F4-05、F9-03
+    """
+    return period_start_minutes(period) + 50
