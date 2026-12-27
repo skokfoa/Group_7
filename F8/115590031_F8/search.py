@@ -41,35 +41,73 @@ def _search(db, required_ids, elective_ids, minimum, maximum, blocked, timeout, 
     options = tuple(key for key in dict.fromkeys(elective_ids) if key not in required)
     courses = db["courses"]
 
-    def visit(index, chosen):
+    if minimum > maximum or any(k not in courses for k in required + options):
+        result.elapsed_seconds = perf_counter() - start
+        return result
+
+    # 只轉換一次時段與名額資料，兩種方法仍使用相同的完整候選清單。
+    keys = required + options
+    slots = {k: _slots(courses[k].schedule) for k in keys}
+    full = {k for k in keys if count_enrolled(db, k) >= courses[k].students_limit}
+    unavailable = _slots(blocked)
+    n = len(options)
+
+    def enter_node():
+        if not result.completed:
+            return False
         if perf_counter() - start >= timeout:
             result.completed = False
-            return
+            return False
         result.nodes += 1
-        if prune or index == len(options):
-            credits = 0
-            occupied = _slots(blocked)
-            for key in chosen:
-                course = courses[key]
-                slots = _slots(course.schedule)
-                if occupied & slots or count_enrolled(db, key) >= course.students_limit:
-                    return
-                occupied.update(slots)
-                credits += course.credit
-            if credits > maximum:
-                return
-            if index == len(options):
-                if credits >= minimum:
-                    result.solutions.append(tuple(sorted(chosen)))
-                return
-            if credits + sum(courses[k].credit for k in options[index:]) < minimum:
-                return
+        return True
 
-        visit(index + 1, chosen)
-        if result.completed:
-            visit(index + 1, chosen + (options[index],))
+    def enumerate_all(index, chosen):
+        if not enter_node():
+            return
+        if index < n:
+            enumerate_all(index + 1, chosen)
+            enumerate_all(index + 1, chosen + (options[index],))
+            return
 
-    if minimum <= maximum and all(k in courses for k in required + options):
-        visit(0, required)
+        credits = sum(courses[k].credit for k in chosen)
+        if not minimum <= credits <= maximum:
+            return
+        occupied = unavailable.copy()
+        for key in chosen:
+            if key in full or not occupied.isdisjoint(slots[key]):
+                return
+            occupied.update(slots[key])
+        result.solutions.append(tuple(sorted(chosen)))
+
+    def backtrack(index, chosen, credits, occupied):
+        if not enter_node():
+            return
+        # 即使後面每門都選，仍不到最低學分。
+        if credits > maximum or credits + remaining[index] < minimum:
+            return
+        if index == n:
+            result.solutions.append(tuple(sorted(chosen)))
+            return
+
+        key = options[index]
+        backtrack(index + 1, chosen, credits, occupied)
+        new_credits = credits + courses[key].credit
+        if key not in full and new_credits <= maximum and occupied.isdisjoint(slots[key]):
+            backtrack(index + 1, chosen + (key,), new_credits, occupied | slots[key])
+
+    if prune:
+        # remaining[i] 是第 i 門起所有候選課的學分總和，作為可取得學分的上界。
+        remaining = [0] * (n + 1)
+        for i in range(n - 1, -1, -1):
+            remaining[i] = remaining[i + 1] + courses[options[i]].credit
+        occupied = unavailable.copy()
+        for key in required:
+            if key in full or not occupied.isdisjoint(slots[key]):
+                break
+            occupied.update(slots[key])
+        else:
+            backtrack(0, required, sum(courses[k].credit for k in required), occupied)
+    else:
+        enumerate_all(0, required)
     result.elapsed_seconds = perf_counter() - start
     return result
