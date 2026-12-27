@@ -8,14 +8,18 @@ from best_schedule import search_best_schedules
 from save_load import load_data
 
 
-def benchmark_module():
+@pytest.fixture
+def benchmark():
     return import_module("F8.115590031_F8.benchmark")
 
 
+@pytest.fixture(scope="module")
+def db():
+    return load_data(Path(__file__).resolve().parents[2] / "data")
+
+
 @pytest.mark.parametrize("size", [8, 12, 16])
-def test_compare_real_courses_with_f7(size):
-    benchmark = benchmark_module()
-    db = load_data(Path(__file__).resolve().parents[2] / "data")
+def test_compare_real_courses_with_f7(size, benchmark, db):
     case = benchmark.make_case(size)
     assert len(set(case["elective_ids"])) == size
     assert not set(case["required_ids"]) & set(case["elective_ids"])
@@ -32,17 +36,14 @@ def test_compare_real_courses_with_f7(size):
     assert benchmark.agreement(full, pruned) is True
 
 
-def test_equal_count_does_not_prove_same_solutions():
-    benchmark = benchmark_module()
+def test_equal_count_does_not_prove_same_solutions(benchmark):
     module = import_module("F8.115590031_F8.search")
     left = module.SearchResult([("A", "B")])
     right = module.SearchResult([("A", "C")])
     assert benchmark.agreement(left, right) is False
 
 
-def test_timeout_is_not_a_match(capsys):
-    benchmark = benchmark_module()
-    db = load_data(Path(__file__).resolve().parents[2] / "data")
+def test_timeout_is_not_a_match(capsys, benchmark, db):
     full, pruned = benchmark.compare(db, 8, timeout_seconds=0)
     assert benchmark.agreement(full, pruned) is None
     assert benchmark.main(timeout_seconds=0) != 0
@@ -50,8 +51,7 @@ def test_timeout_is_not_a_match(capsys):
     assert "未完成" in output and "無法判定" in output
 
 
-def test_report_contains_both_algorithms_and_metrics(capsys):
-    benchmark = benchmark_module()
+def test_report_contains_both_algorithms_and_metrics(capsys, benchmark):
     assert benchmark.main() == 0
     output = capsys.readouterr().out
     for label in ("節點", "秒", "可行解", "解集合", "完成"):
