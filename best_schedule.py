@@ -161,3 +161,28 @@ def search_best_schedules(
             score, metrics = score_schedule(courses, preferences)
             results.append(ScheduleRecommendation(tuple(courses), credits, score, metrics))
     return sorted(results, key=lambda result: (-result.score, tuple(course.course_id for course in result.courses)))
+
+
+def travel_rejections(
+    db: dict,
+    required_ids: list[str],
+    elective_ids: list[str],
+    min_credits: int,
+    max_credits: int,
+    blocked: dict[str, list[int]],
+    preferences: dict | None,
+    campus_graph: campus_map.Graph,
+) -> list[tuple[ScheduleRecommendation, list[str]]]:
+    """列出只因移動時間不足而不可行的課表及原因（F9-03）。
+
+    參數與 search_best_schedules 相同。回傳 [(課表, 原因清單)]，依評分由高到低；
+    其他必要條件就不符合的課表不列入，沒有這類課表時是 []。
+    """
+    candidates = search_best_schedules(
+        db, required_ids, elective_ids, min_credits, max_credits, blocked, preferences,
+    )
+    checked = (
+        (result, campus_map.travel_problems(db, list(result.courses), campus_graph))
+        for result in candidates
+    )
+    return [(result, problems) for result, problems in checked if problems]

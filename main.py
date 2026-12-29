@@ -3,6 +3,8 @@
 輸入只盡量轉成數字，對錯一律交給 data_checks 判斷。
 """
 
+from typing import Any
+
 from data_formats import Classroom, Course, Student , Activity
 from F8 import F8_23
 import best_schedule
@@ -21,14 +23,15 @@ DATA_DIR = "data"
 NOT_DONE = "NOT_DONE"  # run() 遇到還沒寫好的函式時回傳這個
 
 
-def to_int(text: str) -> int | str:
+def to_int(text: str) -> Any:
     """把輸入轉成整數，轉不了就原樣回傳。
 
     參數：
         text：使用者輸入
 
     回傳：
-        整數，或原本的文字
+        整數，或原本的文字。型別標成 Any，因為轉不了的文字會照樣放進資料物件，
+        再由 data_checks 檢查並回報錯誤
 
     例子：
         to_int("3") → 3
@@ -66,7 +69,7 @@ def to_schedule(text: str) -> dict:
     return schedule
 
 
-def run(func, *args):
+def run(func, *args) -> Any:
     """呼叫一個模組函式；還沒寫好的函式只印提示，不讓程式中斷。
 
     參數：
@@ -169,6 +172,7 @@ def course_menu(db: dict) -> None:
     """課程管理選單。對應需求：F1-01、F1-06、F1-09"""
     print("1 新增  2 修改  3 刪除  4 取消課程  5 查一門  6 條件查詢")
     choice = input("請選擇：")
+    course_id = ""
     if choice in ("1", "2", "3", "4", "5"):
         course_id = input("課程代號：")
     if choice == "1":
@@ -250,6 +254,7 @@ def activity_menu(db: dict) -> None:
     """活動管理選單。對應需求："""
     print("1 新增  2 修改  3 取消課程  4 查一門  5 列出活動  ")
     choice = input("請選擇：")
+    activity_id = ""
     if choice in ("1", "2", "3", "4"):
         activity_id = input("活動代號：")
     if choice == "1":
@@ -354,11 +359,13 @@ def print_timetable(table: list[list[str]]) -> None:
     回傳：
         無
     """
-    print("節次  " + "".join(f"  {time_rules.day_to_text(str(d))[-1]}   " for d in range(1, 8)))
+    # 一格有多個代號時放寬欄寬；星期是全形字，佔兩個字元寬
+    width = max(7, *(len(cell) + 2 for row in table for cell in row))
+    print("節次  " + "".join(f"{time_rules.day_to_text(str(d))[-1]:^{width - 1}}" for d in range(1, 8)))
     for p in range(1, 13):
         cells = ""
         for d in range(1, 8):
-            cells += f"{table[d - 1][p - 1] or '-':^7}"
+            cells += f"{table[d - 1][p - 1] or '-':^{width}}"
         print(f"{time_rules.period_to_text(p):^4}  {cells}")
 
 
@@ -368,18 +375,23 @@ def timetable_menu(db: dict) -> None:
     courses = run(enroll.enrolled_courses, db, student_id)
     if courses == NOT_DONE:
         return
-    table = run(timetable.build_timetable, courses)
+    activities = manage_activities.signed_up_activities(db, student_id)
+    table = run(timetable.build_timetable, courses, activities)
     if table == NOT_DONE:
         return
     print("1 看課表  2 查詢  3 找連續空堂  4 統計")
     choice = input("請選擇：")
     if choice == "1":
         print_timetable(table)
+        if activities:
+            print("已報名活動（只在當天舉行）：")
+            for activity in activities:
+                print(f"{activity.activity_id} {activity.activity_name}：{activity.date} {activity.start_time}～{activity.end_time}")
     elif choice == "2":
         print("不篩選的條件直接按 Enter")
         day = input("星期 1～7：") or None
         period = time_rules.period_to_number(input("節次 1～9、a～c："))
-        course_id = input("課程代號：") or None
+        course_id = input("課程或活動代號：") or None
         result = run(timetable.search_timetable, table, day, period, course_id)
         if result != NOT_DONE:
             for d, p, cid in result:
@@ -424,7 +436,7 @@ def best_schedule_menu(db: dict) -> None:
     preferred = input("偏好課程：").split()
     check_travel = input("是否檢查教室間步行時間（y/N）：").strip().lower() == "y"
     weights_text = input("自訂權重 days,gaps,early,compact,preferred（直接按 Enter 使用預設）：")
-    preferences = {"preferred_courses": preferred}
+    preferences: dict[str, Any] = {"preferred_courses": preferred}
     if weights_text:
         values = [to_int(value.strip()) for value in weights_text.split(",")]
         if len(values) != 5 or not all(isinstance(value, int) for value in values):
@@ -435,16 +447,28 @@ def best_schedule_menu(db: dict) -> None:
         ))
     campus_graph = None
     if check_travel:
-        campus_graph, _ = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
+        campus_graph, errors = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
+        for error in errors:
+            print(f"地圖資料略過：{error}")
     results = best_schedule.search_best_schedules(
         db, required, electives, min_credits, max_credits, blocked, preferences, campus_graph,
     )
     if not results:
         print("沒有符合所有必要條件的課表")
-        return
     for index, result in enumerate(results, start=1):
         course_ids = " ".join(course.course_id for course in result.courses)
         print(f"{index}. {course_ids}｜{result.credits} 學分｜分數 {result.score:g}｜{result.metrics}")
+    if campus_graph is None:
+        return
+    rejected = best_schedule.travel_rejections(
+        db, required, electives, min_credits, max_credits, blocked, preferences, campus_graph,
+    )
+    if rejected:
+        print(f"因移動時間不可行的課表：{len(rejected)} 組")
+    for result, problems in rejected:
+        print("不可行：" + " ".join(course.course_id for course in result.courses))
+        for problem in problems:
+            print(f"  - {problem}")
 
 
 def course_filter_menu(db: dict) -> None:
@@ -507,9 +531,39 @@ def campus_route_menu(_db: dict) -> None:
     print(f"Dijkstra 最短時間：{' → '.join(fastest[0])}（{fastest[1]} 分鐘）")
 
 
+def load_and_report() -> dict | None:
+    """載入資料；有跳過的資料時先備份原檔再列出原因，避免之後存檔時遺失。
+
+    參數：
+        無
+
+    回傳：
+        db；整個檔案讀不出來時印出原因並回傳 None
+
+    對應需求：F6
+    """
+    problems: list[tuple[str, str]] = []
+    try:
+        db = save_load.load_data(DATA_DIR, problems)
+    except ValueError as error:
+        print(f"無法載入資料：{error}")
+        print("請先修正這個檔案再重新啟動；原檔沒有被更動")
+        return None
+    if problems:
+        print(f"警告：有 {len(problems)} 筆資料有問題，已跳過，其他資料照常使用")
+        for filename, reason in problems:
+            print(f"  {filename} {reason}")
+        filenames = list(dict.fromkeys(filename for filename, _ in problems))
+        backups = "、".join(save_load.backup_files(DATA_DIR, filenames))
+        print(f"之後存檔時，跳過的資料不會寫回；原檔已備份在 {DATA_DIR}：{backups}")
+    return db
+
+
 def main() -> None:
     """載入資料後顯示主選單，直到使用者選擇離開。"""
-    db = save_load.load_data(DATA_DIR)
+    db = load_and_report()
+    if db is None:
+        return
     menus = {"1": course_menu, "2": student_menu, "3": classroom_menu, "4":activity_menu,
              "5": enrollment_menu, "6": timetable_menu, "7": sign_up_menu,
              "8": best_schedule_menu, "9": course_filter_menu,

@@ -1,4 +1,4 @@
-from data_formats import Course, Student, Classroom, Enrollment, empty_db
+from data_formats import Activity, Course, Student, Classroom, Enrollment, Signup, empty_db
 from enroll import enrolled_courses, total_credits, add_enrollment, drop_enrollment
 
 
@@ -78,3 +78,36 @@ def test_drop_enrollment():
     assert drop_enrollment(db, "S001", "MA101") == []
     assert Enrollment("S001", "MA101") not in db["enrollments"]
     assert drop_enrollment(db, "S001", "MA101") == ["沒有這筆選課紀錄：S001 MA101"]
+
+
+def add_signed_up_activity(db, activity_id, date, start_time, end_time):
+    db["activities"][activity_id] = Activity(
+        activity_id, "讀書會", date, start_time, end_time, 20, "讀書會", [], "EN202",
+    )
+    db["signups"].append(Signup("S001", activity_id))
+
+
+def test_add_enrollment_conflicts_with_signed_up_activity():
+    db = make_db()
+    # 2026-11-02 是星期一，08:30～10:00 佔用第 1、2 節
+    add_signed_up_activity(db, "A001", "2026-11-02", "08:30", "10:00")
+    assert add_enrollment(db, "S001", "CS101") == ["衝堂：星期一第 1、2 節，已報名活動 A001 讀書會"]
+    assert Enrollment("S001", "CS101") not in db["enrollments"]
+    # 沒報名的學生不受影響
+    assert add_enrollment(db, "S002", "CS101") == []
+
+
+def test_add_enrollment_activity_conflict_sorted_with_courses():
+    db = make_db()
+    add_signed_up_activity(db, "A001", "2026-11-03", "11:10", "12:00")  # 星期二第 4 節
+    assert add_enrollment(db, "S001", "CS102") == [
+        "衝堂：星期二第 3、4 節，已選課程 MA101 微積分",
+        "衝堂：星期二第 4 節，已報名活動 A001 讀書會",
+        "衝堂：星期四第 5 節，已選課程 PE101 體育",
+    ]
+
+
+def test_add_enrollment_allows_activity_right_after_course():
+    db = make_db()
+    add_signed_up_activity(db, "A001", "2026-11-02", "10:00", "11:00")  # 緊接在第 2 節後
+    assert add_enrollment(db, "S001", "CS101") == []

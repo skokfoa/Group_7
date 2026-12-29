@@ -4,6 +4,7 @@
 """
 
 from data_formats import Course, Enrollment
+import manage_activities
 import manage_courses
 import time_rules
 
@@ -101,7 +102,7 @@ def add_enrollment(db: dict, student_id: str, course_id: str) -> list[str]:
     course = db["courses"][course_id]
 
     # 時段衝突先存成 (星期, 第一個節次, 種類, 錯誤文字)，全部找完再排序
-    # 種類 1 是學生衝堂、2 是教室衝堂，同一個時段時學生衝堂排前面
+    # 種類 1 是和已選課程衝堂、2 是教室衝堂、3 是和已報名活動衝堂，同一個時段時依這個順序排
     time_errors = []
     for other in enrolled_courses(db, student_id):
         conflicts = time_rules.find_conflicts(course.schedule, other.schedule)
@@ -116,6 +117,14 @@ def add_enrollment(db: dict, student_id: str, course_id: str) -> list[str]:
         for day, periods in conflicts.items():
             text = f"教室衝堂：{time_rules.slot_text(day, periods)}，{course.classroom} 已有 {other.course_id} {other.course_name}"
             time_errors.append((day, periods[0], 2, text))
+
+    # 活動只辦一次，但課程每週都上，所以只比星期和節次
+    for activity in manage_activities.signed_up_activities(db, student_id):
+        schedule = manage_activities.activity_schedule(activity.date, activity.start_time, activity.end_time)
+        conflicts = time_rules.find_conflicts(course.schedule, schedule)
+        for day, periods in conflicts.items():
+            text = f"衝堂：{time_rules.slot_text(day, periods)}，已報名活動 {activity.activity_id} {activity.activity_name}"
+            time_errors.append((day, periods[0], 3, text))
 
     time_errors.sort()
     for day, first_period, kind, text in time_errors:

@@ -4,6 +4,7 @@
 """
 
 from data_formats import Activity, Course
+import manage_activities
 
 
 def build_timetable(courses: list[Course], activities: list[Activity] | None = None) -> list[list[str]]:
@@ -14,7 +15,8 @@ def build_timetable(courses: list[Course], activities: list[Activity] | None = N
         activities：活動清單，沒給時當作沒有活動；活動放在它那天是星期幾的位置，時段用 manage_activities.activity_schedule 換算
 
     回傳：
-        table[星期 - 1][節次 - 1] 是那一格的課程代號或活動代號，沒課是 ""；共 7 列（星期一到日）、每列 12 格（第 1～12 節）
+        table[星期 - 1][節次 - 1] 是那一格的課程代號或活動代號，沒課是 ""；共 7 列（星期一到日）、每列 12 格（第 1～12 節）。
+        同一格有多個代號時全部保留，用「/」隔開（例如不同週、同一時段的兩項活動）
 
     例子：
         build_timetable([Course("CS101", ..., {"1": [1, 2]})])[0][:3] → ["CS101", "CS101", ""]
@@ -27,10 +29,18 @@ def build_timetable(courses: list[Course], activities: list[Activity] | None = N
         table.append([])
         for period in range(12):
             table[day].append("")
-    for course in courses :
-        for day,periods in course.schedule.items():
-            for period in periods :
-                table[int(day)-1][period-1] = course.course_id
+    items = [(course.course_id, course.schedule) for course in courses]
+    for activity in activities or []:
+        schedule = manage_activities.activity_schedule(activity.date, activity.start_time, activity.end_time)
+        items.append((activity.activity_id, schedule))
+    for item_id, schedule in items:
+        for day, periods in schedule.items():
+            for period in periods:
+                cell = table[int(day)-1][period-1]
+                if cell == "":
+                    table[int(day)-1][period-1] = item_id
+                elif item_id not in cell.split("/"):
+                    table[int(day)-1][period-1] = f"{cell}/{item_id}"
     return table
 
 
@@ -40,16 +50,16 @@ def search_timetable(
     period: int | None = None,
     course_id: str | None = None,
 ) -> list[tuple[str, int, str]]:
-    """依條件查詢課表中有課的格子；沒給的條件不篩選。
+    """依條件查詢課表中有課或活動的格子；沒給的條件不篩選。
 
     參數：
         table：build_timetable 的課表
         day：星期 "1"～"7"
         period：節次 1～12
-        course_id：課程代號
+        course_id：課程代號或活動代號
 
     回傳：
-        符合條件的 (星期, 節次, 課程代號) 清單，依星期、節次排序
+        符合條件的 (星期, 節次, 課程代號或活動代號) 清單，依星期、節次排序
 
     例子（星期一第 1、2 節是 CS101）：
         search_timetable(table, day="1") → [("1", 1, "CS101"), ("1", 2, "CS101")]
@@ -61,8 +71,9 @@ def search_timetable(
     for day_index in range(7):
         for period_index in range(12):
             if table[day_index][period_index] != "" :
-                if ((day is None or day == str(day_index + 1)) and (period is None or period == period_index+1) and (course_id is None or table[day_index][period_index] == course_id)):
-                    results.append((str(day_index + 1),(period_index + 1),table[day_index][period_index]))
+                for item_id in table[day_index][period_index].split("/"):
+                    if ((day is None or day == str(day_index + 1)) and (period is None or period == period_index+1) and (course_id is None or item_id == course_id)):
+                        results.append((str(day_index + 1),(period_index + 1),item_id))
     return results
     raise NotImplementedError
 

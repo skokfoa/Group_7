@@ -1,4 +1,4 @@
-from F8 import brute_force, backtracking
+from F8.F8_48.F8 import brute_force, backtracking
 
 def test_brute_force_normal():
     courses = {

@@ -1,5 +1,5 @@
 import main
-from data_formats import empty_db
+from data_formats import Activity, Classroom, Course, Signup, empty_db
 
 
 def test_main_loads_data_dispatches_menu_and_exits(monkeypatch, capsys):
@@ -10,7 +10,7 @@ def test_main_loads_data_dispatches_menu_and_exits(monkeypatch, capsys):
     inputs = iter(["invalid", "1", "2", "3", "4", "5", "6", "7", "0"])
 
     monkeypatch.setattr(main.save_load, "load_data",
-                        lambda directory: loaded_dirs.append(directory) or db)
+                        lambda directory, problems: loaded_dirs.append(directory) or db)
     for choice, name in (
         ("1", "course"),
         ("2", "student"),
@@ -56,7 +56,7 @@ def test_main_loads_data_dispatches_menu_and_exits(monkeypatch, capsys):
 
 
 def test_main_routes_student_lookup_and_reports_missing_student(monkeypatch, capsys):
-    monkeypatch.setattr(main.save_load, "load_data", lambda _: empty_db())
+    monkeypatch.setattr(main.save_load, "load_data", lambda *_: empty_db())
     inputs = iter(["2", "4", "S404", "0"])
     monkeypatch.setattr("builtins.input", lambda _: next(inputs))
 
@@ -105,7 +105,7 @@ def test_main_routes_course_filter_menu(monkeypatch, capsys):
     selected = []
     inputs = iter(["9", "0"])
 
-    monkeypatch.setattr(main.save_load, "load_data", lambda _: db)
+    monkeypatch.setattr(main.save_load, "load_data", lambda *_: db)
     monkeypatch.setattr(
         main,
         "course_filter_menu",
@@ -124,7 +124,7 @@ def test_main_routes_f8_search_comparison_menu(monkeypatch, capsys):
     selected = []
     inputs = iter(["10", "0"])
 
-    monkeypatch.setattr(main.save_load, "load_data", lambda _: db)
+    monkeypatch.setattr(main.save_load, "load_data", lambda *_: db)
     monkeypatch.setattr(
         main,
         "search_comparison_menu",
@@ -178,7 +178,7 @@ def test_main_routes_campus_route_menu(monkeypatch, capsys):
     selected = []
     inputs = iter(["11", "0"])
 
-    monkeypatch.setattr(main.save_load, "load_data", lambda _: db)
+    monkeypatch.setattr(main.save_load, "load_data", lambda *_: db)
     monkeypatch.setattr(main, "campus_route_menu", lambda selected_db: selected.append(selected_db), raising=False)
     monkeypatch.setattr("builtins.input", lambda _: next(inputs))
 
@@ -210,3 +210,84 @@ def test_campus_route_menu_reports_unreachable(monkeypatch, capsys):
     main.campus_route_menu(empty_db())
 
     assert "找不到從 A 到 Z 的路徑" in capsys.readouterr().out
+
+
+def run_best_schedule_menu(monkeypatch, check_travel, routes):
+    db = empty_db()
+    db["classrooms"] = {"R1": Classroom("R1", 30, [], "A"), "R2": Classroom("R2", 30, [], "B")}
+    db["courses"] = {
+        "C1": Course("C1", "課程一", 3, True, "甲", 30, "R1", {"1": [2]}),
+        "C2": Course("C2", "課程二", 3, True, "乙", 30, "R2", {"1": [3]}),
+    }
+    inputs = iter(["C1 C2", "", "1", "9", "", "", check_travel, ""])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(inputs))
+    monkeypatch.setattr(main.save_load, "load_campus_map", lambda _directory: (["A", "B"], routes))
+    main.best_schedule_menu(db)
+
+
+def test_best_schedule_menu_marks_schedule_infeasible_with_reason(monkeypatch, capsys):
+    run_best_schedule_menu(monkeypatch, "y", [["A", "B", 15]])
+
+    output = capsys.readouterr().out
+    assert "沒有符合所有必要條件的課表" in output
+    assert "不可行：C1 C2" in output
+    assert "休息 10 分鐘，步行需 15 分鐘" in output
+
+
+def test_best_schedule_menu_reports_skipped_map_routes(monkeypatch, capsys):
+    run_best_schedule_menu(monkeypatch, "y", [["A", "B", 5], ["A", "X", 1]])
+
+    output = capsys.readouterr().out
+    assert "地圖資料略過：路線的建築物不存在：A-X" in output
+    assert "1. C1 C2" in output
+    assert "不可行" not in output
+
+
+def test_best_schedule_menu_without_travel_check_is_unchanged(monkeypatch, capsys):
+    run_best_schedule_menu(monkeypatch, "n", [["A", "B", 15]])
+
+    output = capsys.readouterr().out
+    assert "1. C1 C2" in output
+    assert "不可行" not in output
+
+
+def test_timetable_menu_shows_signed_up_activities(monkeypatch, capsys):
+    db = empty_db()
+    db["activities"]["A002"] = Activity(
+        "A002", "程式設計讀書會", "2026-11-04", "08:30", "10:00", 20, "讀書會", [], "EN201",
+    )
+    db["signups"].append(Signup("S002", "A002"))
+    inputs = iter(["S002", "1"])
+    monkeypatch.setattr("builtins.input", lambda _: next(inputs))
+
+    main.timetable_menu(db)
+
+    output = capsys.readouterr().out
+    assert output.count("A002") == 3  # 第 1、2 節，加上下方的活動說明
+    assert "A002 程式設計讀書會：2026-11-04 08:30～10:00" in output
+
+
+def test_main_reports_skipped_records_and_keeps_backup(monkeypatch, capsys, tmp_path):
+    original = '{"courses": {"CS101": {"course_name": "計算機概論"}}}'
+    (tmp_path / "courses.json").write_text(original, encoding="utf-8")
+    monkeypatch.setattr(main, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("builtins.input", lambda _: "0")
+
+    main.main()
+
+    output = capsys.readouterr().out
+    assert "CS101" in output
+    assert "courses.json.bak1" in output
+    assert (tmp_path / "courses.json.bak1").read_text(encoding="utf-8") == original
+
+
+def test_main_stops_with_message_when_file_is_unreadable(monkeypatch, capsys, tmp_path):
+    (tmp_path / "courses.json").write_text("{", encoding="utf-8")
+    monkeypatch.setattr(main, "DATA_DIR", str(tmp_path))
+
+    main.main()
+
+    output = capsys.readouterr().out
+    assert "courses.json" in output
+    assert "請選擇" not in output
+    assert (tmp_path / "courses.json").read_text(encoding="utf-8") == "{"

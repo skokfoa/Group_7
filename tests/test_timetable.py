@@ -1,4 +1,4 @@
-from data_formats import Course
+from data_formats import Activity, Course
 from timetable import build_timetable, search_timetable, find_free_slots, timetable_stats
 
 
@@ -65,3 +65,27 @@ def test_timetable_stats():
     assert stats["daily"] == {"1": 4, "2": 2, "3": 2, "4": 0, "5": 0, "6": 0, "7": 0}
     assert stats["credits"] == 7
     assert stats["gaps"] == 2
+
+
+def make_activity(activity_id, date, start_time, end_time):
+    return Activity(activity_id, "讀書會", date, start_time, end_time, 20, "讀書會", [], "EN201")
+
+
+def test_activity_shows_in_timetable_and_search():
+    # 2026-11-05 是星期四，18:30～20:00 佔用第 11、12 節
+    table = build_timetable(make_courses(), [make_activity("A002", "2026-11-05", "18:30", "20:00")])
+    assert table[3][9:] == ["", "A002", "A002"]
+    assert table[0][0] == "CS101"
+    assert search_timetable(table, course_id="A002") == [("4", 11, "A002"), ("4", 12, "A002")]
+    assert find_free_slots(table, ["4"], 9, 12, 1) == [("4", 9, 10)]
+
+
+def test_activities_in_same_slot_are_all_kept():
+    # 兩個星期三的不同活動，時段相同
+    table = build_timetable([], [
+        make_activity("A002", "2026-11-04", "08:10", "09:00"),
+        make_activity("A003", "2026-11-11", "08:10", "09:00"),
+    ])
+    assert table[2][0] == "A002/A003"
+    assert search_timetable(table) == [("3", 1, "A002"), ("3", 1, "A003")]
+    assert search_timetable(table, course_id="A003") == [("3", 1, "A003")]

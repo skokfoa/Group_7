@@ -1,4 +1,5 @@
 from data_formats import Classroom, Course, Enrollment, empty_db
+import best_schedule
 from best_schedule import search_best_schedules
 
 
@@ -102,3 +103,27 @@ def test_campus_graph_allows_short_walk():
     results = search_best_schedules(make_travel_db(), ["CS101"], ["CS205"], 6, 6, {}, campus_graph=graph)
 
     assert [result_ids(result) for result in results] == [["CS101", "CS205"]]
+
+
+def test_travel_rejections_list_infeasible_schedules_with_reasons():
+    import campus_map
+
+    graph, _ = campus_map.build_graph(["綜合科館", "遠端館"], [["綜合科館", "遠端館", 15]])
+
+    rejected = best_schedule.travel_rejections(
+        make_travel_db(), ["CS101"], ["CS205", "CS206"], 6, 6, {}, None, graph,
+    )
+
+    assert [result_ids(result) for result, _ in rejected] == [["CS101", "CS205"]]
+    assert len(rejected[0][1]) == 1
+    assert "休息 10 分鐘，步行需 15 分鐘" in rejected[0][1][0]
+
+
+def test_travel_rejections_empty_when_every_walk_fits():
+    import campus_map
+
+    graph, _ = campus_map.build_graph(["綜合科館", "遠端館"], [["綜合科館", "遠端館", 10]])
+
+    assert best_schedule.travel_rejections(
+        make_travel_db(), ["CS101"], ["CS205", "CS206"], 6, 6, {}, None, graph,
+    ) == []

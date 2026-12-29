@@ -68,7 +68,7 @@ python -m pytest -q tests/test_campus_map.py tests/test_best_schedule.py tests/t
 5. `best_schedule.py`：`search_best_schedules(..., campus_graph=None)`，在學分與衝堂檢查後再檢查移動時間。
 6. `main.py`：選項 11「F9 校園路徑規劃」；F7 選單新增「是否檢查教室間步行時間」。
 
-執行全部測試：`143 passed`。
+執行全部測試：`143 passed`（2026-12-21 第一輪）。
 
 ## Refactor
 
@@ -91,3 +91,55 @@ Dijkstra 最短時間：大門 → 行政大樓 → 圖書館 → 群玉閣 → 
 ```
 
 BFS 只看路線段數（4 段，但要 5+6+7+4 = 22 分鐘），Dijkstra 看步行時間（5 段，20 分鐘），兩者結果不同，說明路線成本不同時須使用 Dijkstra。
+
+---
+
+# 第二輪 TDD：標示移動時間不可行的課表（2026-12-29）
+
+## Requirement
+
+| 編號 | 需求 |
+|---|---|
+| F9-R06 | 選項 8 開啟步行檢查時，須列出只因移動時間不足而不可行的課表及每段原因；衝堂、額滿等其他原因不列入。地圖有錯誤路線時顯示略過原因。不檢查步行時間時輸出不變。 |
+
+原因：作業 F9(3) 要求「將此安排標示為不可行」，第一輪只把課表排除，使用者看不到原因。
+
+## Test
+
+| 檔案 | 測試 | 驗證內容 |
+|---|---|---|
+| `tests/test_best_schedule.py` | `test_travel_rejections_list_infeasible_schedules_with_reasons` | 步行 15 分鐘的課表與原因 |
+| | `test_travel_rejections_empty_when_every_walk_fits` | 步行恰 10 分鐘時沒有不可行課表 |
+| `tests/test_main.py` | `test_best_schedule_menu_marks_schedule_infeasible_with_reason` | 選單顯示不可行課表與原因 |
+| | `test_best_schedule_menu_reports_skipped_map_routes` | 選單顯示略過的錯誤路線 |
+| | `test_best_schedule_menu_without_travel_check_is_unchanged` | 不檢查時輸出不變（回歸測試，實作前即通過） |
+
+## Red
+
+```powershell
+python -m pytest -q tests/test_best_schedule.py tests/test_main.py
+```
+
+實際結果：`4 failed, 20 passed`。選單的 2 案因缺少輸出而失敗；`travel_rejections` 的 2 案因函式尚未建立而失敗（當時測試檔也漏了 `import best_schedule`，於 Green 時補上）。
+
+## Green
+
+1. `best_schedule.py`：新增 `travel_rejections()`，以 F7 搜尋結果逐一呼叫 `campus_map.travel_problems()`。
+2. `main.py`：選項 8 顯示略過的路線、不可行課表及原因。
+
+正式資料執行範例（選項 8，必修 AD101 LS101，檢查步行時間選 y）：
+
+```text
+沒有符合所有必要條件的課表
+因移動時間不可行的課表：1 組
+不可行：AD101 LS101
+  - 星期一第 2 節 AD101（天守閣）→ 第 3 節 LS101（A教大樓）：休息 10 分鐘，步行需 12 分鐘
+```
+
+## Refactor
+
+合併各組員的 F8 後，`F8/F8_48/F8.py` 與 `F8` 資料夾同名，從根目錄執行 `python -m pytest` 會在 `tests/test_main.py` 中斷（`cannot import name 'F8_23' from 'F8'`）。新增 `F8/__init__.py`、`conftest.py`，在 `pytest.ini` 設定 `pythonpath`，並將 `F8/F8_48/test_F8.py` 的匯入改為 `from F8.F8_48.F8 import ...`；測試內容不變。
+
+## Regression Test
+
+實際結果：全專案 `180 passed`（`tests/` 142、`F8/test_search_comparison.py` 6、`F8/F8_48` 12、`F8/115590031_F8` 20）。
