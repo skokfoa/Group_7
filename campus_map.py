@@ -188,13 +188,15 @@ def travel_problems(db: dict, courses: list[Course], graph: Graph) -> list[str]:
 
 def _move_problem(db: dict, graph: Graph, course_a: Course, period_a: int, course_b: Course, period_b: int) -> str:
     """回傳一段移動不可行的原因；可行時回傳空字串。"""
+    buildings: list[str] = []
     for course in (course_a, course_b):
         building = _building(db, course)
         if building is None:
             return f"找不到教室 {course.classroom} 的建築物"
         if building not in graph:
             return f"建築物不在校園地圖上：{building}"
-    minutes = travel_minutes(graph, _building(db, course_a), _building(db, course_b))
+        buildings.append(building)
+    minutes = travel_minutes(graph, buildings[0], buildings[1])
     if minutes is None:
         return "無法步行到達"
     rest = time_rules.period_start_minutes(period_b) - time_rules.period_end_minutes(period_a)
