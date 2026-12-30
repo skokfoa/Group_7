@@ -338,7 +338,7 @@ def find_classroom_menu(db: dict) -> None:
         "", "", input("日期(EX: 2026-11-05 )："), input("開始時間(EX: 08:05 )："), input("結束時間(EX: 10:05 )："),
         to_int(input("預計人數：")), "其他", split_items(input("設備（用逗號隔開）：")), "",
     )
-    ignored = ("活動代號", "找不到教室")
+    ignored = ("活動代號", "活動名稱", "找不到教室")
     if has_errors([e for e in data_checks.check_activity(db, activity, True) if not e.startswith(ignored)]):
         return
     rooms = manage_activities.find_classrooms(db, activity)

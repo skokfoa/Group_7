@@ -137,6 +137,7 @@ def test_find_classroom_menu_lists_rooms_or_reasons(menu):
     (["1", "2", "FX100", "投資理財概論", "3", "y", "韭老師", "14", "CN101", "2:1,2,3"],
      "錯誤：人數上限不可低於已選人數：14 < 15"),
     (["3", "3", "EN201"], "錯誤：EN201 還有活動使用，不能刪除"),
+    (["1", "1", "ZA101", "", "2", "", "教師", "10", "BN101", "7:1"], "錯誤：課程名稱不可空白"),
 ])
 def test_final_rules_from_the_menu(menu, data_dir, answers, expected):
     before = save_load.load_data(data_dir)

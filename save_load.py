@@ -83,8 +83,9 @@ def _load_records(data_dir: str, key: str, make: Any, check: Callable, db: dict,
             errors = _type_errors(record) or check(db, record, True)
         except TypeError:
             errors = ["欄位不對（少了、多了、打錯欄位或格式不對）"]
-        # 教室不存在的課程和活動仍然載入，讓使用者能在選單裡修改
-        errors = [error for error in errors if not error.startswith("找不到教室")]
+        # 教室不存在或名稱空白的資料仍然載入，讓使用者能在選單裡修改
+        editable = ("找不到教室", "課程名稱不可空白", "姓名不可空白", "活動名稱不可空白")
+        errors = [error for error in errors if not error.startswith(editable)]
         if errors:
             problems.append((f"{key}.json", f"{record_id}：{'；'.join(errors)}"))
         else:

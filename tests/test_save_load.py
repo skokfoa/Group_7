@@ -123,3 +123,15 @@ def test_backup_keeps_every_different_version_once(tmp_path):
     path.write_text("第二版", encoding="utf-8")
     assert backup_files(str(tmp_path), ["courses.json"]) == ["courses.json.bak2"]
     assert (tmp_path / "courses.json.bak1").read_text(encoding="utf-8") == "第一版"
+
+
+def test_saved_blank_names_are_still_loaded(tmp_path):
+    """舊版可以存空白名稱；載入時要保留，讓使用者能在選單裡修改，選課和報名紀錄也不能消失。"""
+    db = make_saved_db(tmp_path)
+    db["courses"]["CS101"].course_name = ""
+    db["students"]["S001"].name = ""
+    db["activities"]["A001"].activity_name = ""
+    save_data(db, str(tmp_path))
+    problems = []
+    assert load_data(str(tmp_path), problems) == db
+    assert problems == []

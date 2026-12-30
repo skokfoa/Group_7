@@ -19,6 +19,7 @@ def check_course(db: dict, course: Course, is_new: bool) -> list[str]:
             課程代號是 2 個英文字母加 3 位數字 → "課程代號格式錯誤：{課程代號}"
             新增時課程代號不能已存在 → "課程代號已存在：{課程代號}"
             修改時課程代號必須存在 → "找不到課程：{課程代號}"
+            課程名稱不可空白 → "課程名稱不可空白"
             學分是正整數 → "學分必須為正整數：{學分}"
             人數上限至少為 1 → "人數上限必須至少為 1：{人數上限}"
             教室必須存在 → "找不到教室：{教室}"
@@ -53,6 +54,9 @@ def check_course(db: dict, course: Course, is_new: bool) -> list[str]:
     else:
         if course.course_id not in db["courses"]:
             errors.append(f"找不到課程：{course.course_id}")
+
+    if not course.course_name.strip():
+        errors.append("課程名稱不可空白")
 
     if type(course.credit) != int or course.credit <= 0:
         errors.append(f"學分必須為正整數：{course.credit}")
@@ -115,6 +119,7 @@ def check_student(db: dict, student: Student, is_new: bool) -> list[str]:
             學號是 S 加 3 位數字 → "學號格式錯誤：{學號}"
             新增時學號不能已存在 → "學號已存在：{學號}"
             修改時學號必須存在 → "找不到學生：{學號}"
+            姓名不可空白 → "姓名不可空白"
             學分上限是正整數 → "學分上限必須為正整數：{學分上限}"
 
     例子：
@@ -141,6 +146,9 @@ def check_student(db: dict, student: Student, is_new: bool) -> list[str]:
     else:
         if student.student_id not in db["students"]:
             errors.append(f"找不到學生：{student.student_id}")
+
+    if not student.name.strip():
+        errors.append("姓名不可空白")
 
     if type(student.credit_limit) != int or student.credit_limit <= 0:
         errors.append(f"學分上限必須為正整數：{student.credit_limit}")
@@ -210,6 +218,7 @@ def check_activity(db: dict, activity: Activity, is_new: bool) -> list[str]:
             活動代號是 A 加 3 位數字 → "活動代號格式錯誤：{活動代號}"
             新增時活動代號不能已存在 → "活動代號已存在：{活動代號}"
             修改時活動代號必須存在 → "找不到活動：{活動代號}"
+            活動名稱不可空白 → "活動名稱不可空白"
             日期是 YYYY-MM-DD，而且是存在的日期 → "日期不合法：{日期}"
             開始、結束時間是 HH:MM，都在 08:10～20:00 之間，且開始早於結束 → "活動時間不合法：{開始時間}～{結束時間}"
             預計人數至少為 1 → "預計人數必須至少為 1：{預計人數}"
@@ -240,6 +249,9 @@ def check_activity(db: dict, activity: Activity, is_new: bool) -> list[str]:
     else:
         if activity.activity_id not in db["activities"]:
             errors.append(f"找不到活動：{activity.activity_id}")
+
+    if not activity.activity_name.strip():
+        errors.append("活動名稱不可空白")
 
     ok = True
     try:
