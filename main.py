@@ -15,6 +15,7 @@ import manage_classrooms
 import manage_courses
 import manage_students
 import manage_activities
+import reschedule
 import save_load
 import schedule_benchmark
 import time_rules
@@ -448,11 +449,7 @@ def best_schedule_menu(db: dict) -> None:
         preferences["weights"] = dict(zip(
             ("campus_days", "gaps", "early", "compact", "preferred_courses"), values,
         ))
-    campus_graph = None
-    if check_travel:
-        campus_graph, errors = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
-        for error in errors:
-            print(f"地圖資料略過：{error}")
+    campus_graph = load_graph() if check_travel else None
     conditions = (db, required, electives, min_credits, max_credits, blocked, preferences)
     report = best_schedule.search_schedules(
         *conditions, campus_graph=campus_graph, timeout_seconds=SEARCH_TIMEOUT,
@@ -523,9 +520,7 @@ def search_comparison_menu(db: dict) -> None:
     """執行 F8 合成資料比較，再用正式課程比較 F7＋F8＋F9 整合後的搜尋；不修改資料。"""
     print("F8 搜尋演算法比較（每種演算法每組資料預設 5 秒上限）")
     F8_23.main([])
-    graph, errors = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
-    for error in errors:
-        print(f"地圖資料略過：{error}")
+    graph = load_graph()
     print("\nF7＋F8＋F9 整合比較（正式課程；時間為 5 次中位數）")
     for line in schedule_benchmark.report_lines(db, graph):
         print(line)
@@ -533,9 +528,7 @@ def search_comparison_menu(db: dict) -> None:
 
 def campus_route_menu(_db: dict) -> None:
     """F9：查詢兩棟建築物之間的最少路線（BFS）與最短步行時間（Dijkstra）；不修改資料。"""
-    graph, errors = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
-    for error in errors:
-        print(f"地圖資料略過：{error}")
+    graph = load_graph()
     print("建築物：" + "、".join(graph))
     start = input("起點建築物：").strip()
     goal = input("終點建築物：").strip()
@@ -546,6 +539,117 @@ def campus_route_menu(_db: dict) -> None:
         return
     print(f"BFS 最少路線：{' → '.join(path)}（{len(path) - 1} 段路線）")
     print(f"Dijkstra 最短時間：{' → '.join(fastest[0])}（{fastest[1]} 分鐘）")
+
+
+def load_graph() -> campus_map.Graph:
+    """讀取校園地圖並建立 Graph；印出略過的資料。"""
+    graph, errors = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
+    for error in errors:
+        print(f"地圖資料略過：{error}")
+    return graph
+
+
+def reschedule_menu(db: dict) -> None:
+    """F10：模擬四種動態事件並列出替代方案；不修改、不儲存資料。"""
+    print("模擬動態事件，不會修改資料")
+    print("1 課程額滿  2 教師更改上課時間  3 教室臨時停用  4 新增必須參加的活動")
+    choice = input("請選擇：")
+    student_id = ""
+    if choice == "1":
+        student_id = input("學號：")
+        event = reschedule.course_becomes_full(db, student_id, input("額滿的課程代號："))
+    elif choice == "2":
+        course_id = input("改時間的課程代號：")
+        event = reschedule.teacher_changes_time(db, course_id, to_schedule(input("新的上課時段（例 1:3,4 2:b）：")))
+        if not event.errors:
+            affected = reschedule.affected_students(event.db, course_id)
+            if not affected:
+                print("沒有學生的課表因此衝突，不需重新規劃")
+                return
+            print("受影響的學生：" + "、".join(affected))
+            student_id = input("要重新規劃的學號：")
+    elif choice == "3":
+        room_closure_menu(db)
+        return
+    elif choice == "4":
+        student_id = input("學號：")
+        activity_id = input("活動代號（不存在時接著輸入新活動）：")
+        activity = manage_activities.get_activity(db, activity_id) or input_activity(activity_id)
+        event = reschedule.add_required_activity(db, student_id, activity)
+    else:
+        print("錯誤：沒有這個事件")
+        return
+    if event.errors:
+        for error in event.errors:
+            print(f"錯誤：{error}")
+        return
+
+    minimum_text = input("最低學分（直接按 Enter 使用原課表學分）：")
+    minimum = to_int(minimum_text) if minimum_text else None
+    if minimum is not None and not isinstance(minimum, int):
+        print("錯誤：最低學分必須是整數")
+        return
+    conditions = reschedule.Conditions(
+        min_credits=minimum,
+        required_ids=tuple(input("不可放棄的課程（用空白隔開）：").split()),
+        preferences={"preferred_courses": input("偏好課程（用空白隔開）：").split()},
+        blocked=to_schedule(input("不可上課時段（例 1:1,2 3:4）：")),
+        campus_graph=load_graph() if input("是否檢查教室間步行時間（y/N）：").strip().lower() == "y" else None,
+        timeout_seconds=SEARCH_TIMEOUT,
+    )
+    print_replan(event.notes, reschedule.replan(event.db, student_id, conditions))
+
+
+def print_replan(notes: list[str], result: reschedule.ReplanResult) -> None:
+    """印出事件後的問題，以及替代課表或無解的原因。"""
+    for error in result.errors:
+        print(f"錯誤：{error}")
+    if result.errors:
+        return
+    for note in notes:
+        print(note)
+    if not result.problems:
+        print("原課表仍符合所有條件，不需調整")
+        return
+    print("事件後原課表的問題：")
+    for problem in result.problems:
+        print(f"  - {problem}")
+    if not result.completed:
+        print(f"搜尋未完成：超過 {SEARCH_TIMEOUT:g} 秒，以下只是已找到的部分方案")
+    elif not result.alternatives:
+        print("沒有可行的替代方案：")
+        for reason in result.reasons:
+            print(f"  - {reason}")
+    for index, item in enumerate(result.alternatives, start=1):
+        kept, dropped, added = ("、".join(ids) or "無" for ids in (item.kept, item.dropped, item.added))
+        print(f"{index}. 保留 {kept}｜放棄 {dropped}｜新增 {added}｜{item.credits} 學分｜分數 {item.score:g}")
+
+
+def room_closure_menu(db: dict) -> None:
+    """F10 事件 3：讀取停用的教室並印出重新安排的結果。"""
+    classroom_id = input("停用的教室代號：")
+    graph = load_graph() if input("是否檢查教室間步行時間（y/N）：").strip().lower() == "y" else None
+    result = reschedule.close_classroom(db, classroom_id, graph, timeout_seconds=SEARCH_TIMEOUT)
+    for error in result.errors:
+        print(f"錯誤：{error}")
+    if result.errors:
+        return
+    if not result.affected:
+        print("這間教室沒有課程或活動，不需調整")
+        return
+    print("需要換教室：")
+    for item in result.affected:
+        print(f"  - {item}")
+    if not result.completed:
+        print(f"搜尋未完成：超過 {SEARCH_TIMEOUT:g} 秒，以下只是已找到的部分方案")
+    elif not result.plans:
+        print("沒有可行的教室安排：")
+        for reason in result.reasons:
+            print(reason)
+    for index, plan in enumerate(result.plans, start=1):
+        print(f"{index}. " + "；".join(f"{move.item_id}：{move.old_room} → {move.new_room}" for move in plan.moves))
+    if result.plans:
+        print("上課時間與選課紀錄都不變")
 
 
 def load_and_report() -> dict | None:
@@ -584,12 +688,13 @@ def main() -> None:
     menus = {"1": course_menu, "2": student_menu, "3": classroom_menu, "4":activity_menu,
              "5": enrollment_menu, "6": timetable_menu, "7": sign_up_menu,
              "8": best_schedule_menu, "9": course_filter_menu,
-             "10": search_comparison_menu, "11": campus_route_menu}
+             "10": search_comparison_menu, "11": campus_route_menu,
+             "12": reschedule_menu}
     while True:
         print(
             "\n1 課程管理  2 學生管理  3 教室管理  4 活動管理 5 選課"
             "  6 個人課表 7 選活動 8 最佳課表 9 課程篩選"
-            " 10 F8 搜尋演算法比較 11 F9 校園路徑規劃 0 離開"
+            " 10 F8 搜尋演算法比較 11 F9 校園路徑規劃 12 F10 課表重新規劃 0 離開"
         )
         choice = input("請選擇：")
         if choice == "0":

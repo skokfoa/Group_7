@@ -34,6 +34,7 @@ python -m pytest tests/test_time_rules.py   # 只測一個模組，也會更新 
 | `schedule_benchmark.py` | 用正式課程比較整合後的窮舉與回溯搜尋；可直接執行 | F7、F8、F9 |
 | `F8/F8_23.py` | 窮舉與回溯搜尋比較 | F8 |
 | `campus_map.py` | 校園 Graph、BFS／Dijkstra 最短路徑、課表移動時間檢查 | F9 |
+| `reschedule.py` | 模擬四種動態事件，重新檢查並產生替代課表或教室安排；不修改資料 | F10 |
 | `save_load.py` | `data/` 的 JSON 檔和 db 互相轉換；讀取校園地圖 `campus_map.json` | F6、F9 |
 | `data/` | 資料檔 | — |
 | `tests/` | 自動化測試，檔名 `test_模組名稱.py` | — |
