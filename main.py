@@ -16,10 +16,13 @@ import manage_courses
 import manage_students
 import manage_activities
 import save_load
+import schedule_benchmark
 import time_rules
 import timetable
 
 DATA_DIR = "data"
+SEARCH_TIMEOUT = 5.0  # 最佳課表每次搜尋的秒數上限
+MAX_SHOWN = 10  # 最佳課表最多列出幾組
 NOT_DONE = "NOT_DONE"  # run() 遇到還沒寫好的函式時回傳這個
 
 
@@ -450,22 +453,30 @@ def best_schedule_menu(db: dict) -> None:
         campus_graph, errors = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
         for error in errors:
             print(f"地圖資料略過：{error}")
-    results = best_schedule.search_best_schedules(
-        db, required, electives, min_credits, max_credits, blocked, preferences, campus_graph,
+    conditions = (db, required, electives, min_credits, max_credits, blocked, preferences)
+    report = best_schedule.search_schedules(
+        *conditions, campus_graph=campus_graph, timeout_seconds=SEARCH_TIMEOUT,
     )
-    if not results:
+    results = report.recommendations
+    print(f"回溯搜尋：{report.nodes} 個節點，{report.elapsed_seconds * 1000:.1f} 毫秒")
+    if not report.completed:
+        print(f"搜尋未完成：超過 {SEARCH_TIMEOUT:g} 秒，以下只是已找到的部分課表，請減少候選課程")
+    elif not results:
         print("沒有符合所有必要條件的課表")
-    for index, result in enumerate(results, start=1):
+    if len(results) > MAX_SHOWN:
+        print(f"可行課表共 {len(results)} 組，列出分數最高的 {MAX_SHOWN} 組")
+    for index, result in enumerate(results[:MAX_SHOWN], start=1):
         course_ids = " ".join(course.course_id for course in result.courses)
         print(f"{index}. {course_ids}｜{result.credits} 學分｜分數 {result.score:g}｜{result.metrics}")
     if campus_graph is None:
         return
-    rejected = best_schedule.travel_rejections(
-        db, required, electives, min_credits, max_credits, blocked, preferences, campus_graph,
-    )
+    without_travel = best_schedule.search_schedules(*conditions, timeout_seconds=SEARCH_TIMEOUT)
+    rejected = best_schedule.explain_travel(db, without_travel.recommendations, campus_graph)
     if rejected:
-        print(f"因移動時間不可行的課表：{len(rejected)} 組")
-    for result, problems in rejected:
+        more = f"，列出分數最高的 {MAX_SHOWN} 組" if len(rejected) > MAX_SHOWN else ""
+        partial = "" if without_travel.completed else "（搜尋逾時，只含已找到的部分）"
+        print(f"因移動時間不可行的課表：{len(rejected)} 組{partial}{more}")
+    for result, problems in rejected[:MAX_SHOWN]:
         print("不可行：" + " ".join(course.course_id for course in result.courses))
         for problem in problems:
             print(f"  - {problem}")
@@ -508,10 +519,16 @@ def course_filter_menu(db: dict) -> None:
             print(f"{index}. {error}")
 
 
-def search_comparison_menu(_db: dict) -> None:
-    """執行 F8 搜尋基準比較；不讀寫選課資料。"""
+def search_comparison_menu(db: dict) -> None:
+    """執行 F8 合成資料比較，再用正式課程比較 F7＋F8＋F9 整合後的搜尋；不修改資料。"""
     print("F8 搜尋演算法比較（每種演算法每組資料預設 5 秒上限）")
     F8_23.main([])
+    graph, errors = campus_map.build_graph(*save_load.load_campus_map(DATA_DIR))
+    for error in errors:
+        print(f"地圖資料略過：{error}")
+    print("\nF7＋F8＋F9 整合比較（正式課程；時間為 5 次中位數）")
+    for line in schedule_benchmark.report_lines(db, graph):
+        print(line)
 
 
 def campus_route_menu(_db: dict) -> None:

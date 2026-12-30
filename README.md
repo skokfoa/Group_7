@@ -30,7 +30,8 @@ python -m pytest tests/test_time_rules.py   # 只測一個模組，也會更新 
 | `timetable.py` | 個人課表、查詢、連續空堂、統計 | F3 |
 | `manage_activities.py` | 活動時間換成時段，活動的新增、修改、取消、查詢，找教室，學生報名 | F4 |
 | `course_filter.py` | 依學生條件篩選候選課程，列出條件無法滿足的原因 | F5 |
-| `best_schedule.py` | 多條件最佳課表搜尋；可選擇檢查教室間步行時間 | F7、F9 |
+| `best_schedule.py` | 多條件最佳課表搜尋（回溯／窮舉）；可選擇檢查教室間步行時間 | F7、F8、F9 |
+| `schedule_benchmark.py` | 用正式課程比較整合後的窮舉與回溯搜尋；可直接執行 | F7、F8、F9 |
 | `F8/F8_23.py` | 窮舉與回溯搜尋比較 | F8 |
 | `campus_map.py` | 校園 Graph、BFS／Dijkstra 最短路徑、課表移動時間檢查 | F9 |
 | `save_load.py` | `data/` 的 JSON 檔和 db 互相轉換；讀取校園地圖 `campus_map.json` | F6、F9 |
