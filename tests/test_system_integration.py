@@ -1,14 +1,24 @@
 """Iteration 6B：F1～F11 整合測試。透過主選單操作，資料存到暫存資料夾，不會改到 data/。"""
 
+import copy
+import random
 import shutil
+from dataclasses import replace
+from itertools import combinations
 from pathlib import Path
 
 import pytest
 
+import campus_map
 import enroll
 import main
 import manage_activities
+import manage_classrooms
+import manage_courses
+import manage_students
+import reschedule
 import save_load
+from data_formats import Activity, Classroom, Course, Student, empty_db
 
 SOURCE = Path(__file__).resolve().parents[1] / "data"
 
@@ -113,3 +123,196 @@ def test_find_classroom_menu_lists_rooms_or_reasons(menu):
     assert "沒有合適的教室" in output
     assert "容量不足：AN101 可坐 35 人，活動預計 500 人" in output
     assert "錯誤：日期不合法：2026-13-05" in menu("4", "6", "2026-13-05", "18:30", "20:00", "20", "")
+
+
+# ---- Final Iteration：跨模組規則
+
+
+@pytest.mark.parametrize("answers, expected", [
+    (["6", "S001", "3", "", "1", "4", "2"], "錯誤：至少輸入一個星期"),
+    (["9", "", "", "-5", "9", "", ""], "錯誤：最低學分不可為負數：-5"),
+    (["8", "LS101", "CS101", "-5", "9", "", "", "", ""], "錯誤：最低學分不可為負數：-5"),
+    (["1", "1", "ZA101", "測試", "2", "", "教師", "10", "CN101", "2:1"],
+     "錯誤：教室衝堂：星期二第 1 節，CN101 已有課程 FX100 投資理財概論"),
+    (["1", "2", "FX100", "投資理財概論", "3", "y", "韭老師", "14", "CN101", "2:1,2,3"],
+     "錯誤：人數上限不可低於已選人數：14 < 15"),
+    (["3", "3", "EN201"], "錯誤：EN201 還有活動使用，不能刪除"),
+])
+def test_final_rules_from_the_menu(menu, data_dir, answers, expected):
+    before = save_load.load_data(data_dir)
+    assert expected in menu(*answers)
+    assert save_load.load_data(data_dir) == before
+
+
+@pytest.mark.parametrize("equipment", ["投影機,冷氣", "投影機, 冷氣", "投影機，冷氣"])
+def test_equipment_separator_does_not_change_the_result(menu, equipment):
+    assert "可使用的教室" in menu("4", "6", "2026-11-05", "18:30", "20:00", "20", equipment)
+
+
+def test_real_data_meets_the_assignment_and_follows_every_rule():
+    """F1、F4 的資料量，以及每筆正式資料都能依現在的規則重新儲存。"""
+    problems = []
+    db = save_load.load_data(str(SOURCE), problems)
+    assert problems == []
+    assert len(db["courses"]) >= 20 and len(db["students"]) >= 15
+    assert len(db["classrooms"]) >= 5 and len(db["activities"]) >= 10
+    for course in db["courses"].values():
+        assert manage_courses.update_course(db, course) == []
+    for student in db["students"].values():
+        assert manage_students.update_student(db, student) == []
+    for classroom in db["classrooms"].values():
+        assert manage_classrooms.update_classroom(db, classroom) == []
+    for activity in db["activities"].values():
+        assert manage_activities.update_activity(db, activity) == []
+
+
+def test_real_data_can_be_rebuilt_through_the_normal_rules():
+    """從空資料依序新增、加選、報名，結果和正式資料相同。"""
+    source = save_load.load_data(str(SOURCE))
+    db = empty_db()
+    for classroom in source["classrooms"].values():
+        assert manage_classrooms.add_classroom(db, classroom) == []
+    for course in source["courses"].values():
+        assert manage_courses.add_course(db, course) == []
+    for student in source["students"].values():
+        assert manage_students.add_student(db, student) == []
+    for activity in source["activities"].values():
+        assert manage_activities.add_activity(db, activity) == []
+    for item in source["enrollments"]:
+        assert enroll.add_enrollment(db, item.student_id, item.course_id) == []
+    for item in source["signups"]:
+        assert manage_activities.sign_up(db, item.student_id, item.activity_id) == []
+    assert db == source
+
+
+def test_ten_activities_cover_signup_cancel_full_and_room_clash(menu, data_dir):
+    """F4 驗收：多人報名、活動額滿、教室衝堂、教室容量不足、活動取消。"""
+    db = save_load.load_data(data_dir)
+    full = [item for item in db["activities"].values()
+            if manage_activities.count_signups(db, item.activity_id) == item.people_limit]
+    assert full and full[0].people_limit > 1
+    target = full[0]
+    assert "活動已額滿" in menu("7", "1", "S001", target.activity_id)
+    same_slot = ["4", "1", "A900", "撞場活動", target.date, target.start_time, target.end_time]
+    assert f"已有活動 {target.activity_id}" in menu(*same_slot, "5", "其他", "", target.classroom)
+    assert "容量不足" in menu(*same_slot, "500", "其他", "", target.classroom)
+    assert "完成，已存檔" in menu("4", "3", target.activity_id)
+    after = save_load.load_data(data_dir)
+    assert target.activity_id not in after["activities"]
+    assert manage_activities.count_signups(after, target.activity_id) == 0
+
+
+def test_every_course_room_is_on_the_campus_map():
+    db = save_load.load_data(str(SOURCE))
+    graph, errors = campus_map.build_graph(*save_load.load_campus_map(str(SOURCE)))
+    assert errors == []
+    for course in db["courses"].values():
+        assert db["classrooms"][course.classroom].building in graph
+
+
+def test_room_closure_plans_can_really_be_applied():
+    """F10 的每一組教室安排，都能依 F1、F4 的規則實際修改。"""
+    db = save_load.load_data(str(SOURCE))
+    applied = 0
+    for classroom_id in db["classrooms"]:
+        for plan in reschedule.close_classroom(db, classroom_id).plans:
+            trial = copy.deepcopy(db)
+            for move in plan.moves:
+                if move.item_id in trial["courses"]:
+                    changed = replace(trial["courses"][move.item_id], classroom=move.new_room)
+                    assert manage_courses.update_course(trial, changed) == []
+                else:
+                    activity = replace(trial["activities"][move.item_id], classroom=move.new_room)
+                    assert manage_activities.update_activity(trial, activity) == []
+            assert manage_classrooms.delete_classroom(trial, classroom_id) == []
+            applied += 1
+    assert applied > 0
+
+
+def broken_rules(db):
+    """不呼叫各模組的檢查函式，直接依規格檢查整份資料，回傳違反的規則。"""
+    def slots(item):
+        if isinstance(item, Course):
+            return {(day, period) for day, periods in item.schedule.items() for period in periods}
+        schedule = manage_activities.activity_schedule(item.date, item.start_time, item.end_time)
+        return {(day, period) for day, periods in schedule.items() for period in periods}
+
+    def clash(first, second):
+        both_activities = isinstance(first, Activity) and isinstance(second, Activity)
+        return bool(slots(first) & slots(second)) and not (both_activities and first.date != second.date)
+
+    found = []
+    items = [*db["courses"].values(), *db["activities"].values()]
+    for item in items:
+        room = db["classrooms"].get(item.classroom)
+        limit = item.students_limit if isinstance(item, Course) else item.people_limit
+        if room is None or room.capacity < limit:
+            found.append(("教室不存在或容量不足", item))
+        elif isinstance(item, Activity) and not set(item.equipment) <= set(room.equipment):
+            found.append(("缺少設備", item))
+    found += [("教室衝堂", a, b) for a, b in combinations(items, 2) if a.classroom == b.classroom and clash(a, b)]
+    for course in db["courses"].values():
+        if sum(e.course_id == course.course_id for e in db["enrollments"]) > course.students_limit:
+            found.append(("課程超過人數", course))
+    for activity in db["activities"].values():
+        if sum(s.activity_id == activity.activity_id for s in db["signups"]) > activity.people_limit:
+            found.append(("活動超過人數", activity))
+    if not {r.student_id for r in db["enrollments"] + db["signups"]} <= set(db["students"]):
+        found.append(("學生不存在",))
+    for student in db["students"].values():
+        courses = [db["courses"][e.course_id] for e in db["enrollments"] if e.student_id == student.student_id]
+        activities = [db["activities"][s.activity_id] for s in db["signups"] if s.student_id == student.student_id]
+        if sum(course.credit for course in courses) > student.credit_limit:
+            found.append(("學分超過上限", student))
+        found += [("學生衝堂", student, a, b) for a, b in combinations(courses + activities, 2) if clash(a, b)]
+    return found
+
+
+def random_step(rng, db):
+    """隨機執行一次資料操作，回傳錯誤清單；db 很小，讓各種衝突容易發生。"""
+    course_id, activity_id = f"CS10{rng.randint(1, 5)}", f"A00{rng.randint(1, 4)}"
+    student_id, classroom_id = f"S00{rng.randint(1, 4)}", f"EN20{rng.randint(1, 3)}"
+    start = rng.randint(8, 12)
+    day = str(rng.randint(1, 3))
+    course = Course(course_id, course_id, rng.randint(1, 4), True, "教師", rng.randint(1, 4), classroom_id,
+                    {day: sorted(rng.sample(range(1, 6), rng.randint(1, 2)))})
+    activity = Activity(activity_id, activity_id, f"2026-11-{rng.choice(['02', '03', '04', '09'])}", f"{start:02}:10",
+                        f"{start + 1:02}:00", rng.randint(1, 4), "其他", rng.choice([[], ["投影機"]]), classroom_id)
+    student = Student(student_id, student_id, "資工一", rng.randint(2, 10))
+    classroom = Classroom(classroom_id, rng.randint(2, 5), rng.choice([[], ["投影機"], ["投影機"]]), "甲")
+    return rng.choice([
+        lambda: manage_courses.add_course(db, course), lambda: manage_courses.update_course(db, course),
+        lambda: manage_courses.delete_course(db, course_id) if rng.random() < 0.3 else [],
+        lambda: manage_courses.cancel_course(db, course_id) if rng.random() < 0.2 else [],
+        lambda: manage_activities.add_activity(db, activity), lambda: manage_activities.update_activity(db, activity),
+        lambda: manage_activities.cancel_activity(db, activity_id) if rng.random() < 0.2 else [],
+        lambda: manage_students.add_student(db, student), lambda: manage_students.update_student(db, student),
+        lambda: manage_students.delete_student(db, student_id) if rng.random() < 0.2 else [],
+        lambda: manage_classrooms.add_classroom(db, classroom), lambda: manage_classrooms.update_classroom(db, classroom),
+        lambda: manage_classrooms.delete_classroom(db, classroom_id) if rng.random() < 0.3 else [],
+        *[lambda: enroll.add_enrollment(db, student_id, course_id)] * 4,
+        *[lambda: manage_activities.sign_up(db, student_id, activity_id)] * 4,
+        lambda: enroll.drop_enrollment(db, student_id, course_id),
+        lambda: manage_activities.drop_activity(db, student_id, activity_id),
+    ])()
+
+
+def test_random_operations_never_break_the_rules():
+    """固定種子的 30 份資料，各執行 200 次操作；被拒絕時資料不變，接受後不違反任何規則。"""
+    accepted = rejected = 0
+    for seed in range(30):
+        rng = random.Random(seed)
+        db = empty_db()
+        for _ in range(200):
+            before = copy.deepcopy(db)
+            if random_step(rng, db):
+                rejected += 1
+                assert db == before
+            else:
+                accepted += 1
+                assert broken_rules(db) == []
+    assert accepted > 1000 and rejected > 1000
+
+
+def test_real_data_breaks_no_rule():
+    assert broken_rules(save_load.load_data(str(SOURCE))) == []

@@ -23,6 +23,104 @@
                 "投影機"
             ],
             "classroom": "EN201"
+        },
+        "A001": {
+            "activity_name": "期中學習策略講座",
+            "date": "2026-11-07",
+            "start_time": "10:00",
+            "end_time": "12:00",
+            "people_limit": 30,
+            "activity_type": "講座",
+            "equipment": [
+                "投影機",
+                "麥克風"
+            ],
+            "classroom": "AN101"
+        },
+        "A004": {
+            "activity_name": "演算法讀書會",
+            "date": "2026-11-05",
+            "start_time": "18:30",
+            "end_time": "20:00",
+            "people_limit": 15,
+            "activity_type": "讀書會",
+            "equipment": [
+                "電腦"
+            ],
+            "classroom": "EN201"
+        },
+        "A005": {
+            "activity_name": "桌遊比賽",
+            "date": "2026-11-14",
+            "start_time": "13:10",
+            "end_time": "16:00",
+            "people_limit": 10,
+            "activity_type": "比賽",
+            "equipment": [
+                "課桌椅"
+            ],
+            "classroom": "CN101"
+        },
+        "A006": {
+            "activity_name": "攝影社社課",
+            "date": "2026-11-10",
+            "start_time": "18:10",
+            "end_time": "20:00",
+            "people_limit": 20,
+            "activity_type": "社團",
+            "equipment": [
+                "螢幕"
+            ],
+            "classroom": "BN101"
+        },
+        "A007": {
+            "activity_name": "AI 協作經驗分享",
+            "date": "2026-11-13",
+            "start_time": "14:10",
+            "end_time": "16:00",
+            "people_limit": 35,
+            "activity_type": "講座",
+            "equipment": [
+                "投影機",
+                "螢幕"
+            ],
+            "classroom": "AN201"
+        },
+        "A008": {
+            "activity_name": "程式設計競賽",
+            "date": "2026-11-21",
+            "start_time": "09:10",
+            "end_time": "12:00",
+            "people_limit": 35,
+            "activity_type": "比賽",
+            "equipment": [
+                "電腦"
+            ],
+            "classroom": "AN201"
+        },
+        "A009": {
+            "activity_name": "吉他社成果發表",
+            "date": "2026-11-22",
+            "start_time": "14:00",
+            "end_time": "17:00",
+            "people_limit": 35,
+            "activity_type": "社團",
+            "equipment": [
+                "麥克風"
+            ],
+            "classroom": "EN201"
+        },
+        "A010": {
+            "activity_name": "圖書館利用說明",
+            "date": "2026-11-12",
+            "start_time": "12:10",
+            "end_time": "13:00",
+            "people_limit": 25,
+            "activity_type": "其他",
+            "equipment": [
+                "投影機"
+            ],
+            "classroom": "DN101"
         }
     }
 }

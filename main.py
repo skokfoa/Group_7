@@ -48,8 +48,19 @@ def to_int(text: str) -> Any:
         return text
 
 
+def split_items(text: str) -> list[str]:
+    """把用逗號隔開的輸入拆成清單；接受全形逗號和頓號，並去除空白和空項目。
+
+    例子：
+        split_items("投影機， 冷氣") → ["投影機", "冷氣"]
+        split_items("") → []
+    """
+    parts = text.replace("，", ",").replace("、", ",").split(",")
+    return [part.strip() for part in parts if part.strip()]
+
+
 def to_schedule(text: str) -> dict:
-    """把上課時段輸入轉成 schedule；同一天寫兩次會合併，節次文字轉不了就原樣保留。
+    """把上課時段輸入轉成 schedule；同一天寫兩次會合併，重複的節次只留一個，節次文字轉不了就原樣保留。
 
     參數：
         text：格式為「星期:節次,節次」，多天用空白隔開
@@ -64,13 +75,15 @@ def to_schedule(text: str) -> dict:
     對應需求：F1-05
     """
     schedule = {}
-    for part in text.split():
+    for part in text.replace("：", ":").replace("，", ",").split():
         day, _, periods = part.partition(":")
         if day not in schedule:
             schedule[day] = []
         for p in periods.split(","):
             number = time_rules.period_to_number(p)
-            schedule[day].append(number if number is not None else p)
+            value = number if number is not None else p
+            if value not in schedule[day]:
+                schedule[day].append(value)
     return schedule
 
 
@@ -79,6 +92,15 @@ def has_errors(errors: list[str]) -> bool:
     for error in errors:
         print(f"錯誤：{error}")
     return bool(errors)
+
+
+def credit_errors(min_credits: int, max_credits: int | None = None) -> list[str]:
+    """檢查輸入的學分範圍；選單 8、9、12 共用。最高學分可以不給。"""
+    if min_credits < 0:
+        return [f"最低學分不可為負數：{min_credits}"]
+    if max_credits is not None and min_credits > max_credits:
+        return [f"最低學分大於最高學分：{min_credits} > {max_credits}"]
+    return []
 
 
 def missing_student(db: dict, student_id: str) -> bool:
@@ -147,7 +169,7 @@ def input_course(course_id: str) -> Course:
         course_id,
         input("課程名稱："),
         to_int(input("學分：")),
-        input("必修請輸入 y，選修直接按 Enter：") == "y",
+        input("必修請輸入 y，選修直接按 Enter：").strip().lower() == "y",
         input("授課教師："),
         to_int(input("人數上限：")),
         input("教室代號："),
@@ -167,7 +189,7 @@ def input_classroom(classroom_id: str) -> Classroom:
     return Classroom(
         classroom_id,
         to_int(input("容量：")),
-        [e for e in input("設備（用逗號隔開）：").split(",") if e],
+        split_items(input("設備（用逗號隔開）：")),
         input("大樓："),
     )
 
@@ -181,7 +203,7 @@ def input_activity(activity_id: str) -> Activity:
         input("結束時間(EX: 10:05 )："),
         to_int(input("人數上限：")),
         input("活動類型："),
-        [e for e in input("設備（用逗號隔開）：").split(",") if e],
+        split_items(input("設備（用逗號隔開）：")),
         input("教室代號："),
     )
 
@@ -270,7 +292,7 @@ def enrollment_menu(db: dict) -> None:
         print(f"共 {len(courses)} 門課")
 
 def activity_menu(db: dict) -> None:
-    """活動管理選單。對應需求："""
+    """活動管理選單。對應需求：F4-01、F4-07"""
     print("1 新增  2 修改  3 取消活動  4 查一項  5 列出活動  6 找合適教室")
     choice = input("請選擇：")
     activity_id = ""
@@ -287,18 +309,26 @@ def activity_menu(db: dict) -> None:
         if acts is None:
             print("找不到活動")
         else:
-            count_people = manage_activities.count_signups(db, acts.activity_id)
-            print(f"\n活動代碼:{acts.activity_id}\n活動名稱:{acts.activity_name}\n日期:{acts.date}\n時間:{acts.start_time} ~ {acts.end_time}\n人數限制:{acts.people_limit}人\n已報名人數:{count_people}\n活動類型:{acts.activity_type}\n地點:{acts.classroom}")
+            print_activity(db, acts)
     elif choice == "5":
         temp = manage_activities.list_activities(db)
         if len(temp) == 0:
             print("目前沒有活動")
         else:
             for acts in temp:
-                count_people = manage_activities.count_signups(db,acts.activity_id)
-                print(f"\n活動代碼:{acts.activity_id}\n活動名稱:{acts.activity_name}\n日期:{acts.date}\n時間:{acts.start_time} ~ {acts.end_time}\n人數限制:{acts.people_limit}人\n已報名人數:{count_people}\n活動類型:{acts.activity_type}\n地點:{acts.classroom}")
+                print_activity(db, acts)
     elif choice == "6":
         find_classroom_menu(db)
+
+
+def print_activity(db: dict, activity: Activity) -> None:
+    """印出一項活動和目前的報名人數。"""
+    print(
+        f"\n活動代號：{activity.activity_id}\n活動名稱：{activity.activity_name}\n日期：{activity.date}"
+        f"\n時間：{activity.start_time}～{activity.end_time}"
+        f"\n報名人數：{manage_activities.count_signups(db, activity.activity_id)}/{activity.people_limit}"
+        f"\n活動類型：{activity.activity_type}\n教室：{activity.classroom}"
+    )
 
 
 def find_classroom_menu(db: dict) -> None:
@@ -306,7 +336,7 @@ def find_classroom_menu(db: dict) -> None:
     # 只查詢教室，活動代號、名稱、類型和教室用固定值，不會存檔
     activity = Activity(
         "", "", input("日期(EX: 2026-11-05 )："), input("開始時間(EX: 08:05 )："), input("結束時間(EX: 10:05 )："),
-        to_int(input("預計人數：")), "其他", [e for e in input("設備（用逗號隔開）：").split(",") if e], "",
+        to_int(input("預計人數：")), "其他", split_items(input("設備（用逗號隔開）：")), "",
     )
     ignored = ("活動代號", "找不到教室")
     if has_errors([e for e in data_checks.check_activity(db, activity, True) if not e.startswith(ignored)]):
@@ -324,17 +354,18 @@ def find_classroom_menu(db: dict) -> None:
 
 
 def sign_up_menu(db: dict) -> None:
-    print("1 加選  2 退選  3 查已選課程")
+    """活動報名選單。對應需求：F4-08"""
+    print("1 報名活動  2 取消報名  3 查已報名活動")
     choice = input("請選擇：")
     if choice not in ("1", "2", "3"):
         return
     student_id = input("學號：")
     
     if choice == "1":
-        activity_id = input("活動代碼:")
+        activity_id = input("活動代號：")
         add_and_report_activity(db,student_id,activity_id)
     elif choice =='2':
-        activity_id = input("活動代碼:")
+        activity_id = input("活動代號：")
         temp = manage_activities.drop_activity(db,student_id,activity_id)
         if temp == []:
             save_load.save_data(db, DATA_DIR)
@@ -347,12 +378,10 @@ def sign_up_menu(db: dict) -> None:
             return
         temp = manage_activities.signed_up_activities(db,student_id)
         if len(temp) == 0:
-            print("沒有已選活動")
+            print("沒有已報名的活動")
         else:
             for acts in temp:
-                count_people = manage_activities.count_signups(db,acts.activity_id)
-                print(f"\n活動代碼:{acts.activity_id}\n活動名稱:{acts.activity_name}\n日期:{acts.date}\n時間:{acts.start_time} ~ {acts.end_time}\n人數限制:{acts.people_limit}人\n已報名人數:{count_people}\n活動類型:{acts.activity_type}\n地點:{acts.classroom}")
-    ...
+                print_activity(db, acts)
 def add_and_report_activity(db: dict, student_id: str, activity_id: str) -> None:
     temp = manage_activities.sign_up(db,student_id,activity_id)
     if temp == []:
@@ -458,6 +487,9 @@ def timetable_menu(db: dict) -> None:
         if first is None or last is None or not isinstance(length, int):
             print("錯誤：節次或節數不合法")
             return
+        if not days:
+            print("錯誤：至少輸入一個星期")
+            return
         if not all(time_rules.is_valid_day(d) for d in days):
             print("錯誤：星期不合法")
             return
@@ -505,8 +537,7 @@ def best_schedule_menu(db: dict) -> None:
         ))
     campus_graph = load_graph() if check_travel else None
     errors = [f"找不到課程：{item}" for item in dict.fromkeys(required + electives) if item not in db["courses"]]
-    if min_credits > max_credits:
-        errors.append(f"最低學分大於最高學分：{min_credits} > {max_credits}")
+    errors += credit_errors(min_credits, max_credits)
     if has_errors(errors + data_checks.check_schedule(blocked)):
         return
     conditions = (db, required, electives, min_credits, max_credits, blocked, preferences)
@@ -552,7 +583,8 @@ def course_filter_menu(db: dict) -> None:
     blocked = to_schedule(input("不可上課時段（例 1:1,2 3:4）："))
     days = input("偏好星期（用空白隔開；直接按 Enter 不限）：").split()
 
-    if has_errors(data_checks.check_schedule(blocked | {day: [] for day in days if day not in blocked})):
+    # 上下限顛倒由 filter_courses 列為條件可行性問題，這裡只檢查負數
+    if has_errors(credit_errors(min_credits) + data_checks.check_schedule(blocked | {day: [] for day in days if day not in blocked})):
         return
 
     candidates, errors = course_filter.filter_courses(
@@ -664,8 +696,7 @@ def reschedule_menu(db: dict) -> None:
     if minimum is not None and not isinstance(minimum, int):
         print("錯誤：最低學分必須是整數")
         return
-    if minimum is not None and minimum < 0:
-        print(f"錯誤：最低學分不可為負數：{minimum}")
+    if minimum is not None and has_errors(credit_errors(minimum)):
         return
     required = tuple(input("不可放棄的課程（用空白隔開）：").split())
     preferred = input("偏好課程（用空白隔開）：").split()

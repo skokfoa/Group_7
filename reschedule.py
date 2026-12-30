@@ -174,7 +174,7 @@ def teacher_changes_time(db: dict, course_id: str, schedule: dict[str, list[int]
     course = replace(db["courses"][course_id], schedule=schedule)
     # 教室不存在是原本資料的問題（例如 DN101），不是這次改時間造成的
     errors = [error for error in data_checks.check_course(db, course, False) if not error.startswith("找不到教室")]
-    errors = errors or _occupied(db, course, course.classroom)
+    errors = errors or manage_courses.occupied_problems(db, course, course.classroom)
     if errors:
         return EventResult(db, errors)
     after = _copy_db(db)
@@ -331,7 +331,7 @@ def replan(db: dict, student_id: str, conditions: Conditions) -> ReplanResult:
         own_problems[course.course_id] = _course_problems(others, course, activities, conditions.blocked)
         # F2 不允許加選同教室同時段已有別的課的課程；原本已選的課不受影響
         if course.course_id not in original_ids:
-            own_problems[course.course_id] += _occupied_by_course(db, course, course.classroom)
+            own_problems[course.course_id] += manage_courses.occupied_by_courses(db, course, course.classroom)
     pair_problems = {
         frozenset((first.course_id, second.course_id)): _pair_problems(db, first, second, graph)
         for first, second in combinations(sorted(db["courses"].values(), key=lambda item: item.course_id), 2)
@@ -479,25 +479,6 @@ class _Search:
 
 # ---- 事件 3：教室停用
 
-def _occupied_by_course(db: dict, course: Course, room: str) -> list[str]:
-    """列出教室在這門課的時段已有的其他課程。"""
-    return [
-        f"教室衝堂：{time_rules.slot_text(day, periods)}，{room} 已有課程 {_label(other)}"
-        for other in db["courses"].values()
-        if other.course_id != course.course_id and other.classroom == room
-        for day, periods in time_rules.find_conflicts(course.schedule, other.schedule).items()
-    ]
-
-
-def _occupied(db: dict, course: Course, room: str) -> list[str]:
-    """列出教室在這門課的時段已有的其他課程和活動。"""
-    return _occupied_by_course(db, course, room) + [
-        f"教室衝堂：{time_rules.slot_text(day, periods)}，{room} 已有活動 {activity.activity_id} {activity.activity_name}"
-        for activity in db["activities"].values() if activity.classroom == room
-        for day, periods in time_rules.find_conflicts(course.schedule, _activity_slots(activity)).items()
-    ]
-
-
 def close_classroom(
     db: dict, classroom_id: str, campus_graph: campus_map.Graph | None = None,
     limit: int = 3, timeout_seconds: float = 5.0,
@@ -546,7 +527,7 @@ def close_classroom(
         capacity = db["classrooms"][room].capacity
         if capacity < item.students_limit:
             problems.append(f"容量不足，可坐 {capacity} 人，需要 {item.students_limit} 人")
-        problems += _occupied(current, item, room)
+        problems += manage_courses.occupied_problems(current, item, room)
         if problems or campus_graph is None:
             return problems
         moved = _move(current, item, room)

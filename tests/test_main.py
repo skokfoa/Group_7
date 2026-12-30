@@ -292,3 +292,24 @@ def test_main_stops_with_message_when_file_is_unreadable(monkeypatch, capsys, tm
     assert "courses.json" in output
     assert "請選擇" not in output
     assert (tmp_path / "courses.json").read_text(encoding="utf-8") == "{"
+
+
+# ---- Final Iteration：跨模組規則
+
+
+def test_split_items_accepts_common_separators():
+    for text in ("投影機,冷氣", "投影機, 冷氣", "投影機，冷氣", " 投影機 、冷氣 ,"):
+        assert main.split_items(text) == ["投影機", "冷氣"]
+    assert main.split_items("") == []
+
+
+def test_to_schedule_accepts_full_width_and_merges_repeated_periods():
+    assert main.to_schedule("1：3，4 2:b") == {"1": [3, 4], "2": [11]}
+    assert main.to_schedule("1:3,3 1:3,4") == {"1": [3, 4]}
+
+
+def test_required_answer_ignores_case_and_spaces(monkeypatch):
+    for answer, expected in (("y", True), ("Y ", True), ("", False), ("n", False)):
+        inputs = iter(["課程", "2", answer, "教師", "10", "EN201", "1:1"])
+        monkeypatch.setattr("builtins.input", lambda _prompt: next(inputs))
+        assert main.input_course("ZA101").is_required is expected

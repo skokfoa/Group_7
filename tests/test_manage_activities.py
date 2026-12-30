@@ -1,7 +1,11 @@
+from dataclasses import replace
+
+import pytest
+
 from data_formats import Activity, Classroom, Course, Enrollment, Signup, Student, empty_db
 from manage_activities import (
     activity_schedule, add_activity, update_activity, cancel_activity, get_activity, list_activities,
-    classroom_problems, find_classrooms, count_signups, signed_up_activities, sign_up,
+    classroom_problems, find_classrooms, count_signups, signed_up_activities, sign_up, drop_activity,
 )
 
 
@@ -136,3 +140,43 @@ def test_sign_up_unknown_and_twice():
     assert sign_up(db, "S999", "A999") == ["找不到學生：S999", "找不到活動：A999"]
     assert sign_up(db, "S002", "A001") == []
     assert sign_up(db, "S002", "A001") == ["已報名這項活動：A001"]
+
+
+# ---- Final Iteration：跨模組規則
+
+
+@pytest.mark.parametrize("changes, expected", [
+    ({"activity_name": "讀書會"}, []),
+    ({"people_limit": 1}, ["人數上限不可低於已報名人數：1 < 2"]),
+    ({"date": "2026-11-05", "start_time": "19:10"}, ["S001 會衝堂：星期四第 c 節，已選課程 CS205 資料結構"]),
+    ({"date": "2026-11-07"}, ["S002 會衝堂：星期六第 1 節，已報名活動 A003 比賽"]),
+    ({"date": "2026-11-14"}, []),  # 同樣是星期六，但日期不同
+])
+def test_updated_activity_must_still_fit_its_students(changes, expected):
+    db = make_db()
+    old = Activity("A002", "說明會", "2026-11-06", "08:10", "20:00", 20, "講座", [], "EN202")
+    db["activities"]["A002"] = old
+    db["activities"]["A003"] = Activity("A003", "比賽", "2026-11-07", "08:10", "09:00", 20, "比賽", [], "EN201")
+    db["signups"] = [Signup("S001", "A002"), Signup("S002", "A002"), Signup("S002", "A003")]
+    del db["activities"]["A001"]
+    assert update_activity(db, replace(old, **changes)) == expected
+    assert db["activities"]["A002"] == (old if expected else replace(old, **changes))
+
+
+def test_drop_activity_removes_only_one_signup():
+    db = make_db()
+    db["signups"] = [Signup("S001", "A001"), Signup("S002", "A001"), Signup("S001", "A002")]
+    assert drop_activity(db, "S001", "A001") == []
+    assert db["signups"] == [Signup("S002", "A001"), Signup("S001", "A002")]
+    assert drop_activity(db, "S001", "A001") == ["沒有這筆活動紀錄：S001 A001"]
+
+
+@pytest.mark.parametrize("start, end, periods", [
+    ("08:59", "09:10", [1]),       # 第 1 節到 09:00
+    ("09:00", "09:10", []),        # 剛好在下課時間
+    ("09:59", "11:11", [2, 3, 4]),  # 第 4 節從 11:10 開始
+    ("09:59", "11:10", [2, 3]),
+    ("19:59", "20:00", [12]),
+])
+def test_activity_schedule_uses_minutes(start, end, periods):
+    assert activity_schedule("2026-11-02", start, end) == ({"1": periods} if periods else {})

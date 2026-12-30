@@ -5,6 +5,7 @@
 
 from data_formats import Student
 import data_checks
+import enroll
 # 改：拿掉 import save_load，以及 add_student、delete_student 裡的 save_load.save_data(db,"data")。
 # 存檔由 main.py 負責，manage 只改 db；不然跑 pytest 會把測試用的資料寫進 data/。
 
@@ -39,7 +40,8 @@ def update_student(db: dict, student: Student) -> list[str]:
         student：修改後的學生
 
     回傳：
-        data_checks.check_student 的錯誤清單；沒有錯誤時修改成功，回傳 []
+        data_checks.check_student 的錯誤清單；沒有錯誤時再檢查學分上限，低於已選學分時回傳
+        ["學分上限不可低於已選學分：{學分上限} < {已選學分}"]。都沒有問題時修改成功，回傳 []
 
     例子：
         update_student(db, Student("S001", "王小明", "資工二")) → []
@@ -47,11 +49,14 @@ def update_student(db: dict, student: Student) -> list[str]:
 
     對應需求：F1-01
     """
-    Checked_Students = data_checks.check_student(db,student,False)
-    if len(Checked_Students) == 0:
-            db["students"][student.student_id] = student
-            
-    return Checked_Students
+    errors = data_checks.check_student(db, student, False)
+    if errors:
+        return errors
+    credits = enroll.total_credits(db, student.student_id)
+    if student.credit_limit < credits:
+        return [f"學分上限不可低於已選學分：{student.credit_limit} < {credits}"]
+    db["students"][student.student_id] = student
+    return []
 
 def delete_student(db: dict, student_id: str) -> list[str]:
     """刪除一位學生，以及他的所有選課紀錄和活動報名紀錄。

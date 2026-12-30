@@ -71,7 +71,45 @@ def add_activity(db: dict, activity: Activity) -> list[str]:
         return problems
     db["activities"][activity.activity_id] = activity
     return []
-    raise NotImplementedError
+
+
+def student_problems(db: dict, activity: Activity) -> list[str]:
+    """活動修改後，檢查已報名的學生是否仍符合 sign_up 的規則。
+
+    參數：
+        db：全部資料，裡面仍是修改前的活動
+        activity：修改後的活動
+
+    回傳：
+        錯誤清單，依下列順序：
+            "人數上限不可低於已報名人數：{人數上限} < {已報名人數}"
+            "{學號} 會衝堂：{時段}，已選課程／已報名活動 {代號} {名稱}"
+
+    對應需求：F2-02、F4-08
+    """
+    errors = []
+    count = count_signups(db, activity.activity_id)
+    if activity.people_limit < count:
+        errors.append(f"人數上限不可低於已報名人數：{activity.people_limit} < {count}")
+    schedule = activity_schedule(activity.date, activity.start_time, activity.end_time)
+    for signup in db["signups"]:
+        if signup.activity_id != activity.activity_id:
+            continue
+        used = [
+            ("已選課程", course.course_id, course.course_name, course.schedule)
+            for course in (db["courses"][item.course_id] for item in db["enrollments"]
+                           if item.student_id == signup.student_id)
+        ]
+        used += [
+            ("已報名活動", other.activity_id, other.activity_name,
+             activity_schedule(other.date, other.start_time, other.end_time))
+            for other in signed_up_activities(db, signup.student_id)
+            if other.activity_id != activity.activity_id and other.date == activity.date
+        ]
+        for kind, item_id, name, slots in used:
+            for day, periods in time_rules.find_conflicts(schedule, slots).items():
+                errors.append(f"{signup.student_id} 會衝堂：{time_rules.slot_text(day, periods)}，{kind} {item_id} {name}")
+    return errors
 
 
 def update_activity(db: dict, activity: Activity) -> list[str]:
@@ -82,7 +120,8 @@ def update_activity(db: dict, activity: Activity) -> list[str]:
         activity：修改後的活動
 
     回傳：
-        錯誤清單，修改成功時是 []。檢查方式和 add_activity 相同，但 check_activity 的 is_new 是 False。
+        錯誤清單，修改成功時是 []。檢查方式和 add_activity 相同，但 check_activity 的 is_new 是 False，
+        並多檢查已報名的學生是否仍符合規則。
 
     例子：
         update_activity(db, Activity("A002", "程式設計讀書會", "2026-11-05", "18:30", "20:00", 30, "讀書會", ["投影機"], "EN201")) → []
@@ -93,12 +132,11 @@ def update_activity(db: dict, activity: Activity) -> list[str]:
     errors = data_checks.check_activity(db, activity, False)
     if errors != []:
         return errors
-    problems = classroom_problems(db, activity, activity.classroom)
+    problems = classroom_problems(db, activity, activity.classroom) + student_problems(db, activity)
     if problems != []:
         return problems
     db["activities"][activity.activity_id] = activity
     return []
-    raise NotImplementedError
 
 
 def cancel_activity(db: dict, activity_id: str) -> list[str]:
@@ -126,7 +164,6 @@ def cancel_activity(db: dict, activity_id: str) -> list[str]:
     db['signups'] = remaining_signups
     del db['activities'][activity_id]
     return []
-    raise NotImplementedError
 
 
 def get_activity(db: dict, activity_id: str) -> Activity | None:
@@ -148,7 +185,6 @@ def get_activity(db: dict, activity_id: str) -> Activity | None:
     if activity_id in db['activities']:
         return db["activities"][activity_id]
     return None
-    raise NotImplementedError
 
 
 def list_activities(db: dict) -> list[Activity]:
@@ -168,7 +204,6 @@ def list_activities(db: dict) -> list[Activity]:
     """
     activities=list(db['activities'].values())
     return sorted(activities,key=lambda a : (a.date,a.start_time))
-    raise NotImplementedError
 
 
 def classroom_problems(db: dict, activity: Activity, classroom_id: str) -> list[str]:
@@ -227,8 +262,6 @@ def classroom_problems(db: dict, activity: Activity, classroom_id: str) -> list[
                         errors.append(f"教室衝堂：{slot}，{classroom_id} 已有活動 {other_activity.activity_id} {other_activity.activity_name}")
     return errors
 
-    raise NotImplementedError
-
 
 def find_classrooms(db: dict, activity: Activity) -> list[Classroom]:
     """找出所有能給這項活動用的教室。
@@ -253,7 +286,6 @@ def find_classrooms(db: dict, activity: Activity) -> list[Classroom]:
         if problems == []:
             result.append(classroom)
     return sorted(result , key=lambda a:a.classroom_id)
-    raise NotImplementedError
 
 
 def count_signups(db: dict, activity_id: str) -> int:
@@ -367,24 +399,23 @@ def sign_up(db: dict, student_id: str, activity_id: str) -> list[str]:
         return errors
     db["signups"].append(Signup(student_id, activity_id))
     return []
-    raise NotImplementedError
 
 def drop_activity(db: dict, student_id: str, activity_id: str) -> list[str]:
-    """退選一門課。
+    """取消一筆活動報名。
 
     參數：
         db：全部資料
         student_id：學號
-        course_id：課程代號
+        activity_id：活動代號
 
     回傳：
-        錯誤清單，退選成功時是 []。錯誤文字："沒有這筆選課紀錄：{學號} {課程代號}"
+        錯誤清單，取消成功時是 []。錯誤文字："沒有這筆活動紀錄：{學號} {活動代號}"
 
-    例子（S001 選了 MA101）：
-        drop_enrollment(db, "S001", "MA101") → []
-        drop_enrollment(db, "S001", "CS999") → ["沒有這筆選課紀錄：S001 CS999"]
+    例子（S001 報名了 A002）：
+        drop_activity(db, "S001", "A002") → []
+        drop_activity(db, "S001", "A999") → ["沒有這筆活動紀錄：S001 A999"]
 
-    對應需求：F2
+    對應需求：F4-08
     """
     for signup in db["signups"]:
         if signup.student_id == student_id and signup.activity_id == activity_id:

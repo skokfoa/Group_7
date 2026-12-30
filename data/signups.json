@@ -7,6 +7,98 @@
         {
             "student_id": "S002",
             "activity_id": "A003"
+        },
+        {
+            "student_id": "S006",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S007",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S008",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S009",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S010",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S011",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S012",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S013",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S014",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S015",
+            "activity_id": "A005"
+        },
+        {
+            "student_id": "S006",
+            "activity_id": "A001"
+        },
+        {
+            "student_id": "S007",
+            "activity_id": "A001"
+        },
+        {
+            "student_id": "S008",
+            "activity_id": "A001"
+        },
+        {
+            "student_id": "S009",
+            "activity_id": "A001"
+        },
+        {
+            "student_id": "S006",
+            "activity_id": "A004"
+        },
+        {
+            "student_id": "S007",
+            "activity_id": "A004"
+        },
+        {
+            "student_id": "S001",
+            "activity_id": "A008"
+        },
+        {
+            "student_id": "S003",
+            "activity_id": "A008"
+        },
+        {
+            "student_id": "S006",
+            "activity_id": "A008"
+        },
+        {
+            "student_id": "S013",
+            "activity_id": "A008"
+        },
+        {
+            "student_id": "S010",
+            "activity_id": "A010"
+        },
+        {
+            "student_id": "S011",
+            "activity_id": "A010"
+        },
+        {
+            "student_id": "S012",
+            "activity_id": "A010"
         }
     ]
 }

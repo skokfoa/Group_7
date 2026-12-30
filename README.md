@@ -23,7 +23,7 @@ python -m pytest tests/test_time_rules.py   # 只測一個模組，也會更新 
 | `data_formats.py` | 課程、學生、教室、選課紀錄、活動、活動報名紀錄的欄位，以及空的 db | 資料格式 |
 | `data_checks.py` | 檢查資料是否符合規則，一次回報所有錯誤 | F1-02～F1-05、F4-02～F4-04 |
 | `time_rules.py` | 節次轉換、星期和節次是否合法、時段是否重疊 | F1-05、F2-01、F2-03 |
-| `manage_courses.py` | 課程的新增、修改、刪除、取消、查詢 | F1-01、F1-06、F1-09 |
+| `manage_courses.py` | 課程的新增、修改、刪除、取消、查詢；新增、修改時檢查教室與已選的學生 | F1-01、F1-06、F1-09、F2-03 |
 | `manage_students.py` | 學生的新增、修改、刪除、查詢 | F1-01、F1-07 |
 | `manage_classrooms.py` | 教室的新增、修改、刪除、查詢 | F1-01 |
 | `enroll.py` | 加選、退選，學生已選的課程和學分 | F2 |
@@ -37,7 +37,7 @@ python -m pytest tests/test_time_rules.py   # 只測一個模組，也會更新 
 | `reschedule.py` | 模擬四種動態事件，重新檢查並產生替代課表或教室安排；不修改資料 | F10 |
 | `save_load.py` | `data/` 的 JSON 檔和 db 互相轉換；讀取校園地圖 `campus_map.json` | F6、F9 |
 | `data/` | 資料檔 | — |
-| `tests/` | 自動化測試，檔名 `test_模組名稱.py`；`test_system_integration.py` 由主選單測試 F1～F10 | F6、F11 |
+| `tests/` | 自動化測試，檔名 `test_模組名稱.py`；`test_system_integration.py` 由主選單測試 F1～F11，並以隨機操作檢查資料規則 | F6、F11 |
 
 ## db 結構
 
@@ -60,5 +60,6 @@ db = {
 ## 回傳慣例
 
 - 會修改 db 的函式回傳錯誤清單，`[]` 代表成功；有錯誤時 db 不變。
+- 新增或修改後，全部資料仍須符合 F1～F4 的規則（衝堂、容量、人數、學分），否則拒絕並列出原因。
 - 查詢一筆回傳該物件，找不到回傳 `None`；查詢多筆回傳清單。
 - 錯誤訊息是一句中文並帶上出錯的值，例如 `"學分必須為正整數：0"`，文字照各函式的 docstring。
