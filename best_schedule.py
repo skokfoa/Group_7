@@ -161,7 +161,7 @@ def search_schedules(
         preferences：偏好課程與權重，見 score_schedule
         campus_graph：校園地圖；沒給時不檢查移動時間
         algorithm："backtracking"（回溯）或 "exhaustive"（窮舉）
-        timeout_seconds：秒數上限；None 是不限時
+        timeout_seconds：搜尋的秒數上限，不含找到課表後的計分與排序；None 是不限時
 
     回傳：
         SearchReport。必修全數納入，且學分、名額、禁排時段、衝堂、移動時間都符合才列入；

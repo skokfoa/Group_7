@@ -1,3 +1,5 @@
+import pytest
+
 from data_formats import Activity, Course
 from timetable import build_timetable, search_timetable, find_free_slots, timetable_stats
 
@@ -89,3 +91,40 @@ def test_activities_in_same_slot_are_all_kept():
     assert table[2][0] == "A002/A003"
     assert search_timetable(table) == [("3", 1, "A002"), ("3", 1, "A003")]
     assert search_timetable(table, course_id="A003") == [("3", 1, "A003")]
+
+
+# ---- Iteration 6B：AI 輔助測試（F11）
+
+@pytest.mark.parametrize("first, last, length, message", [
+    (1, 9, 0, "至少連續節數必須是正整數：0"),
+    (1, 9, -1, "至少連續節數必須是正整數：-1"),
+    (9, 1, 2, "節次範圍不合法：9～1"),
+    (0, 9, 2, "節次範圍不合法：0～9"),
+    (1, 13, 2, "節次範圍不合法：1～13"),
+])
+def test_free_slots_rejects_invalid_range(first, last, length, message):
+    with pytest.raises(ValueError, match=message):
+        find_free_slots(build_timetable([]), ["1"], first, last, length)
+
+
+def test_free_slots_are_sorted_and_not_repeated():
+    table = build_timetable(make_courses())
+    assert find_free_slots(table, ["3", "1", "1"], 1, 4, 2) == [("1", 3, 4), ("3", 3, 4)]
+
+
+def test_free_slots_before_and_between_courses():
+    # 星期一第 3、4 節剛好 2 節，後面還有課；整天的頭尾各節都要算到
+    table = build_timetable(make_courses())
+    assert find_free_slots(table, ["1"], 1, 12, 2) == [("1", 3, 4), ("1", 7, 12)]
+    assert find_free_slots(table, ["2"], 12, 12, 1) == []
+    assert find_free_slots(table, ["1"], 12, 12, 1) == [("1", 12, 12)]
+
+
+def test_stats_gaps_on_several_days_with_unequal_courses():
+    courses = [
+        Course("AA101", "甲", 2, True, "教師", 30, "EN201", {"1": [1], "2": [2, 3, 4]}),
+        Course("BB101", "乙", 1, True, "教師", 30, "EN201", {"1": [12], "2": [6]}),
+    ]
+    stats = timetable_stats(courses)
+    assert stats["gaps"] == 11  # 星期一第 2～11 節共 10 節，星期二第 5 節 1 節
+    assert stats["credits"] == 3

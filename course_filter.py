@@ -1,20 +1,23 @@
 """F5 課程篩選與條件可行性檢查。"""
 
-from data_formats import Course, Enrollment
+from data_formats import Course
+import manage_courses
 import time_rules
 
 
-def _enrolled_count(db: dict, course_id: str) -> int:
-    """計算指定課程的選課人數，使用完整代號比對。"""
-    return sum(
-        1 for enrollment in db["enrollments"]
-        if enrollment.course_id == course_id
-    )
-
-
-def _conflict_slots(course: Course, blocked: dict[str, list[int]]) -> dict[str, list[int]]:
-    """回傳課程與不可上課時段的交集。"""
-    return time_rules.find_conflicts(course.schedule, blocked)
+def _unavailable_reasons(db: dict, course: Course, blocked: dict[str, list[int]], days: list[str]) -> list[str]:
+    """列出一門課不能成為候選課程的原因；可以選時是 []。days 是空清單代表不限星期。"""
+    reasons = []
+    enrolled = manage_courses.count_enrolled(db, course.course_id)
+    if enrolled >= course.students_limit:
+        reasons.append(f"已額滿 {enrolled}/{course.students_limit}")
+    for day, periods in time_rules.find_conflicts(course.schedule, blocked).items():
+        reasons.append(f"不可上課時段：{time_rules.slot_text(day, periods)}")
+    if days:
+        other_days = [time_rules.day_to_text(day) for day in sorted(course.schedule) if day not in days]
+        if other_days:
+            reasons.append(f"不在偏好星期：{'、'.join(other_days)}")
+    return reasons
 
 
 def filter_courses(
@@ -60,61 +63,26 @@ def filter_courses(
         for course_id in required_ids
         if course_id in courses_by_id
     )
-    preferred_days = set(days)
     candidates: dict[str, Course] = {}
 
     for course_id in required_ids:
         course = courses_by_id.get(course_id)
         if course is None:
             continue
-
-        has_seats = (
-            _enrolled_count(db, course_id) < course.students_limit
-        )
-        conflicts = _conflict_slots(course, blocked)
-        if not has_seats:
+        # 必修課程不受偏好星期限制
+        if not _unavailable_reasons(db, course, blocked, []):
+            candidates[course_id] = course
+        if manage_courses.count_enrolled(db, course_id) >= course.students_limit:
+            errors.append(f"必修課程已額滿：{course.course_id} {course.course_name}")
+        for day, periods in time_rules.find_conflicts(course.schedule, blocked).items():
             errors.append(
-                f"必修課程已額滿：{course.course_id} {course.course_name}"
+                f"必修課程在不可上課時段：{time_rules.slot_text(day, periods)}，"
+                f"{course.course_id} {course.course_name}"
             )
-        if conflicts:
-            for day in sorted(conflicts):
-                slot = time_rules.slot_text(day, conflicts[day])
-                errors.append(
-                    f"必修課程在不可上課時段：{slot}，"
-                    f"{course.course_id} {course.course_name}"
-                )
-        if has_seats and not conflicts:
-            candidates[course_id] = course
 
-    for course_id in wanted_ids:
-        course = courses_by_id.get(course_id)
-        if course is None or course_id in candidates:
-            continue
-
-        has_seats = (
-            _enrolled_count(db, course_id) < course.students_limit
-        )
-        matches_days = not days or all(
-            day in preferred_days for day in course.schedule
-        )
-        if (
-            has_seats
-            and not _conflict_slots(course, blocked)
-            and matches_days
-        ):
-            candidates[course_id] = course
-
-    # 從 DB 中補入所有同時符合名額、時段與星期條件的課程。
-    for course_id in sorted(courses_by_id):
-        course = courses_by_id[course_id]
-        if course_id in candidates:
-            continue
-
-        has_seats = _enrolled_count(db, course_id) < course.students_limit
-        matches_days = not days or all(
-            day in preferred_days for day in course.schedule
-        )
-        if has_seats and not _conflict_slots(course, blocked) and matches_days:
+    # 希望課程和其他課程的條件相同：名額、時段和偏好星期都要符合
+    for course_id, course in courses_by_id.items():
+        if course_id not in required_ids and not _unavailable_reasons(db, course, blocked, days):
             candidates[course_id] = course
 
     if required_credits > max_credits:
@@ -132,80 +100,24 @@ def filter_courses(
     return result, errors
 
 
-def _run_acceptance_scenarios() -> None:
-    """執行五種 F5 驗收情境；成功時不輸出內容。"""
-    def course(
-        course_id: str,
-        credit: int,
-        day: str,
-        period: int,
-        limit: int = 10,
-    ) -> Course:
-        return Course(
-            course_id, course_id, credit, False, "教師", limit, "R101",
-            {day: [period]},
-        )
+def explain_wanted(
+    db: dict, wanted: list[str], required: list[str], blocked: dict[str, list[int]], days: list[str],
+) -> list[str]:
+    """說明哪些希望修習的課程沒有列入候選，以及全部原因。
 
-    def db_with(
-        *items: Course,
-        enrollments: list | None = None,
-    ) -> dict:
-        return {
-            "courses": {item.course_id: item for item in items},
-            "enrollments": enrollments or [],
-        }
+    參數和 filter_courses 相同。必修和找不到的課程已由 filter_courses 說明，這裡不列出。
 
-    # 1. 必修與符合星期偏好的希望課程都納入；不符偏好的課程排除。
-    required = course("A101", 3, "1", 1)
-    wanted_course = course("B101", 2, "2", 2)
-    other_day = course("C101", 3, "3", 3)
-    result, errors = filter_courses(
-        db_with(required, wanted_course, other_day),
-        ["B101", "C101", "MISSING"], ["A101"], 5, 9, {}, ["1", "2"],
-    )
-    assert [item.course_id for item in result] == ["A101", "B101"]
-    assert errors == ["找不到課程：MISSING"]
+    回傳：
+        例如 ["FX100 投資理財概論：已額滿 15/15；不可上課時段：星期二第 1 節"]；全部都有列入時是 []
 
-    # 2. 最低學分高於最高學分時，仍回報其他可行性問題。
-    result, errors = filter_courses(
-        db_with(required), [], ["A101"], 9, 6, {"1": [1]}, [],
-    )
-    assert result == []
-    assert errors == [
-        "最低學分大於最高學分：9 > 6",
-        "必修課程在不可上課時段：星期一第 1 節，A101 A101",
-        "候選課程共 0 學分，未達最低學分 9",
-    ]
-
-    # 3. 額滿必修不得成為候選課程。
-    full_course = course("A102", 3, "1", 1, limit=1)
-    result, errors = filter_courses(
-        db_with(
-            full_course,
-            enrollments=[Enrollment("S001", "A102")],
-        ),
-        [], ["A102"], 0, 6, {}, [],
-    )
-    assert result == []
-    assert errors == ["必修課程已額滿：A102 A102"]
-
-    # 4. 必修時段與不可上課時段重疊時，列出格式化後的時段。
-    conflict_course = course("A103", 3, "2", 3)
-    result, errors = filter_courses(
-        db_with(conflict_course), [], ["A103"], 0, 6, {"2": [3]}, [],
-    )
-    assert result == []
-    assert errors == [
-        "必修課程在不可上課時段：星期二第 3 節，A103 A103"
-    ]
-
-    # 5. 可選候選課程總學分不足時，回報未達最低學分。
-    result, errors = filter_courses(
-        db_with(wanted_course), ["B101"], [], 6, 9, {}, ["2"],
-    )
-    assert [item.course_id for item in result] == ["B101"]
-    assert errors == ["候選課程共 2 學分，未達最低學分 6"]
-
-
-if __name__ == "__main__":
-    _run_acceptance_scenarios()
+    對應需求：F5
+    """
+    lines = []
+    for course_id in dict.fromkeys(wanted):
+        course = db["courses"].get(course_id)
+        if course is None or course_id in required:
+            continue
+        reasons = _unavailable_reasons(db, course, blocked, days)
+        if reasons:
+            lines.append(f"{course.course_id} {course.course_name}：{'；'.join(reasons)}")
+    return lines

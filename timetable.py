@@ -75,7 +75,6 @@ def search_timetable(
                     if ((day is None or day == str(day_index + 1)) and (period is None or period == period_index+1) and (course_id is None or item_id == course_id)):
                         results.append((str(day_index + 1),(period_index + 1),item_id))
     return results
-    raise NotImplementedError
 
 
 def find_free_slots(table: list[list[str]], days: list[str], first: int, last: int, length: int) -> list[tuple[str, int, int]]:
@@ -88,7 +87,8 @@ def find_free_slots(table: list[list[str]], days: list[str], first: int, last: i
         length：至少連續幾節
 
     回傳：
-        (星期, 開始節次, 結束節次) 清單，依星期、節次排序；每一段都取到範圍內最長
+        (星期, 開始節次, 結束節次) 清單，依星期、節次排序；每一段都取到範圍內最長。重複的星期只算一次。
+        節次範圍不在 1～12、first 大於 last，或 length 小於 1 時 raise ValueError
 
     例子（只有星期一第 1、2 節有課）：
         find_free_slots(table, ["1"], 1, 9, 3) → [("1", 3, 9)]
@@ -96,8 +96,12 @@ def find_free_slots(table: list[list[str]], days: list[str], first: int, last: i
 
     對應需求：F3
     """
+    if not 1 <= first <= last <= 12:
+        raise ValueError(f"節次範圍不合法：{first}～{last}")
+    if length < 1:
+        raise ValueError(f"至少連續節數必須是正整數：{length}")
     results = []
-    for day in days :
+    for day in sorted(set(days)):
         count = 0
         start = None
         for period in range(first,last+1):
@@ -112,7 +116,6 @@ def find_free_slots(table: list[list[str]], days: list[str], first: int, last: i
         if count >=length :
             results.append((day,start,last)) 
     return results
-    raise NotImplementedError
 
 
 def timetable_stats(courses: list[Course]) -> dict:
@@ -161,4 +164,3 @@ def timetable_stats(courses: list[Course]) -> dict:
             "gaps": gaps
  
     }
-    raise NotImplementedError

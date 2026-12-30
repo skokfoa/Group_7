@@ -255,12 +255,17 @@ def _without_student(db: dict, student_id: str) -> dict:
     return db | {"enrollments": [item for item in db["enrollments"] if item.student_id != student_id]}
 
 
-def affected_students(db: dict, course_id: str) -> dict[str, list[str]]:
-    """課程改時間後，列出課表因此衝突的學生（和其他已選課程或已報名活動）。
+def affected_students(
+    db: dict, course_id: str, campus_graph: campus_map.Graph | None = None,
+) -> dict[str, list[str]]:
+    """課程改時間後，列出課表因此不可行的學生：和其他已選課程或已報名活動衝堂，或來不及走到。
+
+    只檢查和這門課有關的問題；學生課表原本就有的其他問題不是這次事件造成的，不列入。
 
     參數：
         db：事件後的 db
         course_id：改時間的課程
+        campus_graph：校園地圖；沒給時不檢查移動時間
 
     回傳：
         {學號: 原因清單}，依學號排序；沒有人受影響時是 {}
@@ -275,7 +280,8 @@ def affected_students(db: dict, course_id: str) -> dict[str, list[str]]:
         problems = []
         for other in enroll.enrolled_courses(db, student_id):
             if other.course_id != course_id:
-                problems += _clash_text(*sorted((changed, other), key=lambda course: course.course_id))
+                first, second = sorted((changed, other), key=lambda course: course.course_id)
+                problems += _pair_problems(db, first, second, campus_graph)
         activities = manage_activities.signed_up_activities(db, student_id)
         problems += _course_problems(db | {"enrollments": []}, changed, activities, {})
         if problems:
@@ -341,6 +347,7 @@ def replan(db: dict, student_id: str, conditions: Conditions) -> ReplanResult:
         problems.append(f"總學分 {total} 超過學分上限 {maximum}")
 
     required = [db["courses"][course_id] for course_id in sorted(set(conditions.required_ids))]
+    problems += [f"缺少不可放棄的課程：{_label(course)}" for course in required if course.course_id not in original_ids]
     reasons = _required_reasons(required, own_problems, pair_problems, minimum, maximum)
     if reasons:
         return ReplanResult([], problems, [], reasons, True)

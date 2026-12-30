@@ -1,4 +1,4 @@
-from data_checks import check_course, check_student
+from data_checks import check_course, check_schedule, check_student
 from data_formats import Course, Student, Classroom, empty_db
 
 
@@ -25,3 +25,19 @@ def test_check_student_invalid_id():
     db = empty_db()
     student = Student("S01", "王小明", "資工一")
     assert check_student(db, student, True) == ["學號格式錯誤：S01"]
+
+
+# ---- Iteration 6B：AI 輔助測試（F11）
+
+def test_check_schedule_lists_invalid_days_and_periods():
+    assert check_schedule({"1": [1, 12], "7": [3]}) == []
+    assert check_schedule({"8": [1], "1": [0, "x", 13]}) == [
+        "星期不合法：8", "節次不合法：0", "節次不合法：x", "節次不合法：13",
+    ]
+
+
+def test_check_student_rejects_invalid_credit_limit():
+    db = empty_db()
+    for limit in ("abc", 0, -3):
+        assert check_student(db, Student("S001", "王小明", "資工一", limit), True) == [f"學分上限必須為正整數：{limit}"]
+    assert check_student(db, Student("S001", "王小明", "資工一", 1), True) == []

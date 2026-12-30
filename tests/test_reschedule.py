@@ -374,8 +374,8 @@ CONDITIONS = ["", "", "", "", ""]  # 最低學分、不可放棄、偏好、禁�
 
 @pytest.mark.parametrize("answers, expected", [
     (["1", "S001", "KA101", *CONDITIONS], ["課程已額滿：30/30", "保留 KB101｜放棄 KA101｜新增 NB101"]),
-    (["2", "KB101", "1:2", "S001", *CONDITIONS], ["受影響的學生：S001", "保留 KB101｜放棄 KA101｜新增 NA101"]),
-    (["2", "KB101", "2:5"], ["沒有學生的課表因此衝突"]),
+    (["2", "KB101", "1:2", "", "S001", *CONDITIONS[:4]], ["受影響的學生：S001", "保留 KB101｜放棄 KA101｜新增 NA101"]),
+    (["2", "KB101", "2:5", ""], ["沒有學生的課表因此受影響"]),
     (["3", "AA101", ""], ["課程 KA101 KA101課", "KA101：AA101 → DD101"]),
     (["4", "S001", "A001", "說明會", "2026-11-02", "08:30", "09:30", "10", "講座", "", "FF101", *CONDITIONS],
      ["已報名活動 A001 說明會", "保留 KB101｜放棄 KA101｜新增 NA101"]),
@@ -388,3 +388,80 @@ def test_menu_simulates_events_without_saving(db, monkeypatch, capsys, answers, 
     output = run_menu(monkeypatch, capsys, db, answers)
     for text in expected:
         assert text in output
+
+
+# ---- Iteration 6B：AI 輔助測試（F11）
+
+def test_missing_required_course_is_a_problem(db):
+    """原課表沒有衝突，但缺少不可放棄的課程時，不能當成不需調整。"""
+    result = reschedule.replan(db, "S001", Conditions(required_ids=("NA101",)))
+    assert result.problems == ["缺少不可放棄的課程：NA101 NA101課"]
+    assert changes(result)[0] == (("KA101", "KB101"), (), ("NA101",))
+
+
+def test_affected_students_include_those_who_cannot_walk_in_time(db):
+    db["classrooms"]["BB101"].building = "乙"
+    graph, _ = campus_map.build_graph(["甲", "乙"], [["甲", "乙", 12]])
+    event = reschedule.teacher_changes_time(db, "KB101", {"1": [3]})
+    assert reschedule.affected_students(event.db, "KB101") == {}
+    affected = reschedule.affected_students(event.db, "KB101", graph)
+    assert list(affected) == ["S001"]
+    assert "休息 10 分鐘，步行需 12 分鐘" in affected["S001"][0]
+    near, _ = campus_map.build_graph(["甲", "乙"], [["甲", "乙", 10]])
+    assert reschedule.affected_students(event.db, "KB101", near) == {}
+
+
+def test_affected_students_ignore_problems_the_event_did_not_cause(db):
+    """KA101 和 NB101 原本就衝堂；改 KB101 的時間不該把這位學生列為受影響。"""
+    db["enrollments"].append(Enrollment("S001", "NB101"))
+    event = reschedule.teacher_changes_time(db, "KB101", {"5": [1]})
+    assert reschedule.replan(event.db, "S001", Conditions()).problems != []
+    assert reschedule.affected_students(event.db, "KB101") == {}
+
+
+@pytest.mark.parametrize("answers, expected", [
+    (["1", "S001", "KA101", "", "", "", "9:1", ""], "錯誤：星期不合法：9"),
+    (["1", "S001", "KA101", "", "", "", "1:x", ""], "錯誤：節次不合法：x"),
+    (["1", "S001", "KA101", "-1"], "錯誤：最低學分不可為負數：-1"),
+])
+def test_menu_rejects_invalid_conditions(db, monkeypatch, capsys, answers, expected):
+    output = run_menu(monkeypatch, capsys, db, answers)
+    assert expected in output
+    assert "保留" not in output
+
+
+# 第 2 輪：改錯程式後仍通過的地方
+
+def test_affected_students_only_include_enrolled_students(db):
+    db["enrollments"].append(Enrollment("S002", "KA101"))  # S002 沒有選 KB101
+    event = reschedule.teacher_changes_time(db, "KB101", {"1": [2]})
+    assert list(reschedule.affected_students(event.db, "KB101")) == ["S001"]
+
+
+def test_full_event_only_fills_the_remaining_seats(db):
+    db["enrollments"] += [Enrollment("S002", "KA101"), Enrollment("S003", "KA101")]
+    event = reschedule.course_becomes_full(db, "S001", "KA101")
+    result = reschedule.replan(event.db, "S001", Conditions())
+    assert result.problems == ["KA101 KA101課：課程已額滿：30/30"]
+
+
+def test_credits_equal_to_the_limit_are_allowed(db):
+    db["students"]["S001"].credit_limit = 6
+    result = reschedule.replan(db, "S001", Conditions(required_ids=("KA101", "KB101")))
+    assert result.problems == [] and result.reasons == []
+    assert changes(result) == [(("KA101", "KB101"), (), ())]
+
+
+def test_default_number_of_alternatives(db):
+    for number in range(1, 8):
+        db["courses"][f"NX10{number}"] = make_course(f"NX10{number}", "FF101", {"5": [number]})
+        db["classrooms"][f"GG10{number}"] = Classroom(f"GG10{number}", 30, ["投影機"], "甲")
+    event = reschedule.course_becomes_full(db, "S001", "KA101")
+    assert len(reschedule.replan(event.db, "S001", Conditions()).alternatives) == 5
+    assert len(reschedule.close_classroom(db, "AA101").plans) == 3
+
+
+def test_room_search_timeout_is_not_reported_as_impossible(db):
+    result = reschedule.close_classroom(db, "AA101", timeout_seconds=0)
+    assert not result.completed
+    assert result.plans == [] and result.reasons == []

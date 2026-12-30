@@ -1,5 +1,5 @@
 import main
-from data_formats import Activity, Classroom, Course, Signup, empty_db
+from data_formats import Activity, Classroom, Course, Signup, Student, empty_db
 
 
 def test_main_loads_data_dispatches_menu_and_exits(monkeypatch, capsys):
@@ -256,6 +256,7 @@ def test_timetable_menu_shows_signed_up_activities(monkeypatch, capsys):
     db["activities"]["A002"] = Activity(
         "A002", "程式設計讀書會", "2026-11-04", "08:30", "10:00", 20, "讀書會", [], "EN201",
     )
+    db["students"]["S002"] = Student("S002", "李小華", "資工二")
     db["signups"].append(Signup("S002", "A002"))
     inputs = iter(["S002", "1"])
     monkeypatch.setattr("builtins.input", lambda _: next(inputs))

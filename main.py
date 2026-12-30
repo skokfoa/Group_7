@@ -10,6 +10,7 @@ from F8 import F8_23
 import best_schedule
 import campus_map
 import course_filter
+import data_checks
 import enroll
 import manage_classrooms
 import manage_courses
@@ -71,6 +72,18 @@ def to_schedule(text: str) -> dict:
             number = time_rules.period_to_number(p)
             schedule[day].append(number if number is not None else p)
     return schedule
+
+
+def has_errors(errors: list[str]) -> bool:
+    """印出輸入錯誤；有任何錯誤時回傳 True，讓選單停止並回到主選單。"""
+    for error in errors:
+        print(f"錯誤：{error}")
+    return bool(errors)
+
+
+def missing_student(db: dict, student_id: str) -> bool:
+    """學號不存在時印出錯誤並回傳 True。"""
+    return has_errors([] if student_id in db["students"] else [f"找不到學生：{student_id}"])
 
 
 def run(func, *args) -> Any:
@@ -247,6 +260,8 @@ def enrollment_menu(db: dict) -> None:
     elif choice == "2":
         report(db, run(enroll.drop_enrollment, db, student_id, input("課程代號：")))
     elif choice == "3":
+        if missing_student(db, student_id):
+            return
         courses = run(enroll.enrolled_courses, db, student_id)
         if courses == NOT_DONE:
             return
@@ -256,7 +271,7 @@ def enrollment_menu(db: dict) -> None:
 
 def activity_menu(db: dict) -> None:
     """活動管理選單。對應需求："""
-    print("1 新增  2 修改  3 取消課程  4 查一門  5 列出活動  ")
+    print("1 新增  2 修改  3 取消活動  4 查一項  5 列出活動  6 找合適教室")
     choice = input("請選擇：")
     activity_id = ""
     if choice in ("1", "2", "3", "4"):
@@ -283,7 +298,31 @@ def activity_menu(db: dict) -> None:
                 count_people = manage_activities.count_signups(db,acts.activity_id)
                 print(f"\n活動代碼:{acts.activity_id}\n活動名稱:{acts.activity_name}\n日期:{acts.date}\n時間:{acts.start_time} ~ {acts.end_time}\n人數限制:{acts.people_limit}人\n已報名人數:{count_people}\n活動類型:{acts.activity_type}\n地點:{acts.classroom}")
     elif choice == "6":
-        ...
+        find_classroom_menu(db)
+
+
+def find_classroom_menu(db: dict) -> None:
+    """列出符合活動條件的教室；沒有時列出每間教室沒滿足的條件。對應需求：F4-07"""
+    # 只查詢教室，活動代號、名稱、類型和教室用固定值，不會存檔
+    activity = Activity(
+        "", "", input("日期(EX: 2026-11-05 )："), input("開始時間(EX: 08:05 )："), input("結束時間(EX: 10:05 )："),
+        to_int(input("預計人數：")), "其他", [e for e in input("設備（用逗號隔開）：").split(",") if e], "",
+    )
+    ignored = ("活動代號", "找不到教室")
+    if has_errors([e for e in data_checks.check_activity(db, activity, True) if not e.startswith(ignored)]):
+        return
+    rooms = manage_activities.find_classrooms(db, activity)
+    if rooms:
+        print("可使用的教室：")
+        for room in rooms:
+            print(f"{room.classroom_id}（{room.building}，可坐 {room.capacity} 人）")
+        return
+    print("沒有合適的教室：")
+    for classroom_id in sorted(db["classrooms"]):
+        for problem in manage_activities.classroom_problems(db, activity, classroom_id):
+            print(f"  - {problem}")
+
+
 def sign_up_menu(db: dict) -> None:
     print("1 加選  2 退選  3 查已選課程")
     choice = input("請選擇：")
@@ -298,13 +337,15 @@ def sign_up_menu(db: dict) -> None:
         activity_id = input("活動代碼:")
         temp = manage_activities.drop_activity(db,student_id,activity_id)
         if temp == []:
-            save_load.save_data(db,"data")
+            save_load.save_data(db, DATA_DIR)
             print("完成:已存檔")
         else:
             for i,e in enumerate(temp,start=1):
                 print(f"錯誤 {i} : {e}")
     elif choice == "3":
-        temp = manage_activities.signed_up_activities(db,student_id)       
+        if missing_student(db, student_id):
+            return
+        temp = manage_activities.signed_up_activities(db,student_id)
         if len(temp) == 0:
             print("沒有已選活動")
         else:
@@ -315,7 +356,7 @@ def sign_up_menu(db: dict) -> None:
 def add_and_report_activity(db: dict, student_id: str, activity_id: str) -> None:
     temp = manage_activities.sign_up(db,student_id,activity_id)
     if temp == []:
-        save_load.save_data(db,"data")
+        save_load.save_data(db, DATA_DIR)
         print("完成:已存檔")
     else:
         for i,e in enumerate(temp,start=1):
@@ -376,6 +417,8 @@ def print_timetable(table: list[list[str]]) -> None:
 def timetable_menu(db: dict) -> None:
     """個人課表選單。對應需求：F3"""
     student_id = input("學號：")
+    if missing_student(db, student_id):
+        return
     courses = run(enroll.enrolled_courses, db, student_id)
     if courses == NOT_DONE:
         return
@@ -394,12 +437,19 @@ def timetable_menu(db: dict) -> None:
     elif choice == "2":
         print("不篩選的條件直接按 Enter")
         day = input("星期 1～7：") or None
-        period = time_rules.period_to_number(input("節次 1～9、a～c："))
+        period_text = input("節次 1～9、a～c：")
+        period = time_rules.period_to_number(period_text)
         course_id = input("課程或活動代號：") or None
+        # 只有空白代表不篩選；打錯的星期或節次要回報，不能當成不篩選
+        asked: dict[str, Any] = {day or "1": [period if period_text and period is not None else period_text or 1]}
+        if has_errors(data_checks.check_schedule(asked)):
+            return
         result = run(timetable.search_timetable, table, day, period, course_id)
         if result != NOT_DONE:
             for d, p, cid in result:
                 print(f"{time_rules.slot_text(d, [p])}：{cid}")
+            if not result:
+                print("沒有符合的課程或活動")
     elif choice == "3":
         days = input("星期，用空白隔開（例 1 2 3）：").split()
         first = time_rules.period_to_number(input("從第幾節："))
@@ -411,7 +461,11 @@ def timetable_menu(db: dict) -> None:
         if not all(time_rules.is_valid_day(d) for d in days):
             print("錯誤：星期不合法")
             return
-        result = run(timetable.find_free_slots, table, days, first, last, length)
+        try:
+            result = run(timetable.find_free_slots, table, days, first, last, length)
+        except ValueError as error:
+            print(f"錯誤：{error}")
+            return
         if result != NOT_DONE:
             for d, start, end in result:
                 print(f"{time_rules.day_to_text(d)}第 {time_rules.period_to_text(start)}～{time_rules.period_to_text(end)} 節")
@@ -450,6 +504,11 @@ def best_schedule_menu(db: dict) -> None:
             ("campus_days", "gaps", "early", "compact", "preferred_courses"), values,
         ))
     campus_graph = load_graph() if check_travel else None
+    errors = [f"找不到課程：{item}" for item in dict.fromkeys(required + electives) if item not in db["courses"]]
+    if min_credits > max_credits:
+        errors.append(f"最低學分大於最高學分：{min_credits} > {max_credits}")
+    if has_errors(errors + data_checks.check_schedule(blocked)):
+        return
     conditions = (db, required, electives, min_credits, max_credits, blocked, preferences)
     report = best_schedule.search_schedules(
         *conditions, campus_graph=campus_graph, timeout_seconds=SEARCH_TIMEOUT,
@@ -493,6 +552,9 @@ def course_filter_menu(db: dict) -> None:
     blocked = to_schedule(input("不可上課時段（例 1:1,2 3:4）："))
     days = input("偏好星期（用空白隔開；直接按 Enter 不限）：").split()
 
+    if has_errors(data_checks.check_schedule(blocked | {day: [] for day in days if day not in blocked})):
+        return
+
     candidates, errors = course_filter.filter_courses(
         db,
         wanted,
@@ -509,6 +571,12 @@ def course_filter_menu(db: dict) -> None:
             print(f"{course.course_id} {course.course_name} {course.credit} 學分")
     else:
         print("無")
+
+    unavailable = course_filter.explain_wanted(db, wanted, required, blocked, days)
+    if unavailable:
+        print("希望課程未列入的原因：")
+        for line in unavailable:
+            print(f"  - {line}")
 
     if errors:
         print("條件可行性問題：")
@@ -549,12 +617,18 @@ def load_graph() -> campus_map.Graph:
     return graph
 
 
+def ask_graph() -> campus_map.Graph | None:
+    """詢問是否檢查步行時間；要檢查時回傳校園地圖，否則回傳 None。"""
+    return load_graph() if input("是否檢查教室間步行時間（y/N）：").strip().lower() == "y" else None
+
+
 def reschedule_menu(db: dict) -> None:
     """F10：模擬四種動態事件並列出替代方案；不修改、不儲存資料。"""
     print("模擬動態事件，不會修改資料")
     print("1 課程額滿  2 教師更改上課時間  3 教室臨時停用  4 新增必須參加的活動")
     choice = input("請選擇：")
     student_id = ""
+    graph = None
     if choice == "1":
         student_id = input("學號：")
         event = reschedule.course_becomes_full(db, student_id, input("額滿的課程代號："))
@@ -562,9 +636,10 @@ def reschedule_menu(db: dict) -> None:
         course_id = input("改時間的課程代號：")
         event = reschedule.teacher_changes_time(db, course_id, to_schedule(input("新的上課時段（例 1:3,4 2:b）：")))
         if not event.errors:
-            affected = reschedule.affected_students(event.db, course_id)
+            graph = ask_graph()
+            affected = reschedule.affected_students(event.db, course_id, graph)
             if not affected:
-                print("沒有學生的課表因此衝突，不需重新規劃")
+                print("沒有學生的課表因此受影響，不需重新規劃")
                 return
             print("受影響的學生：" + "、".join(affected))
             student_id = input("要重新規劃的學號：")
@@ -589,13 +664,19 @@ def reschedule_menu(db: dict) -> None:
     if minimum is not None and not isinstance(minimum, int):
         print("錯誤：最低學分必須是整數")
         return
+    if minimum is not None and minimum < 0:
+        print(f"錯誤：最低學分不可為負數：{minimum}")
+        return
+    required = tuple(input("不可放棄的課程（用空白隔開）：").split())
+    preferred = input("偏好課程（用空白隔開）：").split()
+    blocked = to_schedule(input("不可上課時段（例 1:1,2 3:4）："))
+    if choice != "2":  # 事件 2 已在找受影響的學生前問過
+        graph = ask_graph()
+    if has_errors(data_checks.check_schedule(blocked)):
+        return
     conditions = reschedule.Conditions(
-        min_credits=minimum,
-        required_ids=tuple(input("不可放棄的課程（用空白隔開）：").split()),
-        preferences={"preferred_courses": input("偏好課程（用空白隔開）：").split()},
-        blocked=to_schedule(input("不可上課時段（例 1:1,2 3:4）：")),
-        campus_graph=load_graph() if input("是否檢查教室間步行時間（y/N）：").strip().lower() == "y" else None,
-        timeout_seconds=SEARCH_TIMEOUT,
+        min_credits=minimum, required_ids=required, preferences={"preferred_courses": preferred},
+        blocked=blocked, campus_graph=graph, timeout_seconds=SEARCH_TIMEOUT,
     )
     print_replan(event.notes, reschedule.replan(event.db, student_id, conditions))
 
@@ -628,7 +709,7 @@ def print_replan(notes: list[str], result: reschedule.ReplanResult) -> None:
 def room_closure_menu(db: dict) -> None:
     """F10 事件 3：讀取停用的教室並印出重新安排的結果。"""
     classroom_id = input("停用的教室代號：")
-    graph = load_graph() if input("是否檢查教室間步行時間（y/N）：").strip().lower() == "y" else None
+    graph = ask_graph()
     result = reschedule.close_classroom(db, classroom_id, graph, timeout_seconds=SEARCH_TIMEOUT)
     for error in result.errors:
         print(f"錯誤：{error}")

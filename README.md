@@ -37,7 +37,7 @@ python -m pytest tests/test_time_rules.py   # 只測一個模組，也會更新 
 | `reschedule.py` | 模擬四種動態事件，重新檢查並產生替代課表或教室安排；不修改資料 | F10 |
 | `save_load.py` | `data/` 的 JSON 檔和 db 互相轉換；讀取校園地圖 `campus_map.json` | F6、F9 |
 | `data/` | 資料檔 | — |
-| `tests/` | 自動化測試，檔名 `test_模組名稱.py` | — |
+| `tests/` | 自動化測試，檔名 `test_模組名稱.py`；`test_system_integration.py` 由主選單測試 F1～F10 | F6、F11 |
 
 ## db 結構
 

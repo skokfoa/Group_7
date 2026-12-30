@@ -1,6 +1,6 @@
 import pytest
 
-from course_filter import filter_courses
+from course_filter import explain_wanted, filter_courses
 from data_formats import Course, Enrollment, empty_db
 
 
@@ -206,3 +206,50 @@ def test_wanted_course_must_match_every_preferred_day(
     )
 
     assert (result == [course]) is included
+
+
+# ---- Iteration 6B：AI 輔助測試（F11）
+
+def test_explain_wanted_lists_every_reason():
+    db = make_db(
+        make_course("A101", schedule={"1": [1], "3": [2]}, limit=1),
+        make_course("B101", schedule={"2": [2]}),
+        enrollments=[Enrollment("S001", "A101")],
+    )
+    assert explain_wanted(db, ["A101", "B101"], [], {"3": [2]}, ["1", "2"]) == [
+        "A101 A101：已額滿 1/1；不可上課時段：星期三第 2 節；不在偏好星期：星期三",
+    ]
+
+
+def test_explain_wanted_skips_required_missing_and_repeated_courses():
+    db = make_db(make_course("A101", schedule={"5": [1]}), make_course("B101", schedule={"5": [2]}))
+    # 必修和找不到的課由 filter_courses 說明，這裡不重複
+    assert explain_wanted(db, ["A101", "B101", "B101", "MISSING"], ["A101"], {}, ["1"]) == [
+        "B101 B101：不在偏好星期：星期五",
+    ]
+    assert explain_wanted(db, ["B101"], [], {}, []) == []
+
+
+def test_unwanted_courses_must_also_match_preferred_days():
+    db = make_db(make_course("A101", schedule={"1": [1]}), make_course("B101", schedule={"2": [1]}))
+    result, errors = filter_courses(db, [], [], 0, 9, {}, ["1"])
+    assert [course.course_id for course in result] == ["A101"]
+    assert errors == []
+
+
+def test_required_credits_equal_to_maximum_are_allowed():
+    result, errors = filter_courses(make_db(make_course("A101", 6)), [], ["A101"], 0, 6, {}, [])
+    assert [course.course_id for course in result] == ["A101"]
+    assert errors == []
+
+
+def test_only_the_same_course_counts_toward_capacity():
+    db = make_db(make_course("A101", limit=2), enrollments=[Enrollment("S001", "A101"), Enrollment("S001", "B101")])
+    assert [course.course_id for course in filter_courses(db, ["A101"], [], 0, 6, {}, [])[0]] == ["A101"]
+
+
+def test_available_required_course_is_kept_on_days_not_preferred():
+    """第 2 輪補上：必修課沒有額滿也沒有衝突時，不能因為不在偏好星期而被排除。"""
+    result, errors = filter_courses(make_db(make_course("A101", schedule={"3": [4]})), [], ["A101"], 3, 6, {}, ["1"])
+    assert [course.course_id for course in result] == ["A101"]
+    assert errors == []

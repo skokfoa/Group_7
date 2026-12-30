@@ -63,14 +63,7 @@ def check_course(db: dict, course: Course, is_new: bool) -> list[str]:
     if course.classroom not in db["classrooms"]:
         errors.append(f"找不到教室：{course.classroom}")
  
-    for day in course.schedule:
-        if type(day) != str or not time_rules.is_valid_day(day):
-            errors.append(f"星期不合法：{day}")
- 
-    for day in course.schedule:
-        for period in course.schedule[day]:
-            if type(period) != int or not time_rules.is_valid_period(period):
-                errors.append(f"節次不合法：{period}")
+    errors += check_schedule(course.schedule)
  
     has_time = False
     for day in course.schedule:
@@ -79,6 +72,33 @@ def check_course(db: dict, course: Course, is_new: bool) -> list[str]:
     if not has_time:
         errors.append("至少要有一個上課時段")
  
+    return errors
+
+
+def check_schedule(schedule: dict[str, list[int]]) -> list[str]:
+    """檢查時段的星期和節次；課程時段和使用者輸入的不可上課時段共用。
+
+    參數：
+        schedule：時段，格式和 Course.schedule 相同
+
+    回傳：
+        錯誤清單，沒有錯誤時是 []；先列出星期，再列出節次：
+            星期是 "1"～"7" → "星期不合法：{星期}"
+            節次是 1～12 → "節次不合法：{節次}"
+
+    例子：
+        check_schedule({"8": [1], "1": [13]}) → ["星期不合法：8", "節次不合法：13"]
+
+    對應需求：F1-05
+    """
+    errors = []
+    for day in schedule:
+        if type(day) != str or not time_rules.is_valid_day(day):
+            errors.append(f"星期不合法：{day}")
+    for periods in schedule.values():
+        for period in periods:
+            if type(period) != int or not time_rules.is_valid_period(period):
+                errors.append(f"節次不合法：{period}")
     return errors
 
 
@@ -95,6 +115,7 @@ def check_student(db: dict, student: Student, is_new: bool) -> list[str]:
             學號是 S 加 3 位數字 → "學號格式錯誤：{學號}"
             新增時學號不能已存在 → "學號已存在：{學號}"
             修改時學號必須存在 → "找不到學生：{學號}"
+            學分上限是正整數 → "學分上限必須為正整數：{學分上限}"
 
     例子：
         check_student(db, Student("S001", "王小明", "資工一"), True) → []
@@ -120,6 +141,9 @@ def check_student(db: dict, student: Student, is_new: bool) -> list[str]:
     else:
         if student.student_id not in db["students"]:
             errors.append(f"找不到學生：{student.student_id}")
+
+    if type(student.credit_limit) != int or student.credit_limit <= 0:
+        errors.append(f"學分上限必須為正整數：{student.credit_limit}")
  
     return errors
 

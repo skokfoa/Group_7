@@ -54,7 +54,7 @@ def update_student(db: dict, student: Student) -> list[str]:
     return Checked_Students
 
 def delete_student(db: dict, student_id: str) -> list[str]:
-    """刪除一位學生和他的所有選課紀錄。
+    """刪除一位學生，以及他的所有選課紀錄和活動報名紀錄。
 
     參數：
         db：全部資料
@@ -73,13 +73,8 @@ def delete_student(db: dict, student_id: str) -> list[str]:
         return [f"找不到學生：{student_id}"]
     else:
         del db["students"][student_id]
-        # 改：加上 .copy()。原本 temp 和 db["enrollments"] 是同一個清單，邊跑邊刪會讓編號超出範圍
-        temp = db["enrollments"].copy()
-        for students in range(len(db["enrollments"])):
-            if student_id in db["enrollments"][students].student_id:
-                temp.remove(db["enrollments"][students])
-        # 改：這行移到迴圈外面，全部跑完再放回去
-        db["enrollments"] = temp  
+        for key in ("enrollments", "signups"):
+            db[key] = [record for record in db[key] if record.student_id != student_id]
         return []
 
 
